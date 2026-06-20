@@ -1,0 +1,268 @@
+import { describe, it, expect } from 'vitest'
+import { extractFacts } from '../src/extract.js'
+import type { TranscriptEvent } from '../src/types.js'
+
+function toolUse(tool: string, input: Record<string, unknown>): TranscriptEvent {
+  return { kind: 'tool_use', tool, input }
+}
+
+function toolResult(result: string, isError: boolean): TranscriptEvent {
+  return { kind: 'tool_result', result, isError }
+}
+
+function userText(text: string): TranscriptEvent {
+  return { kind: 'user', text }
+}
+
+function assistantText(text: string): TranscriptEvent {
+  return { kind: 'assistant', text }
+}
+
+describe('extractFacts - files', () => {
+  it('Edit tool_use adds a FileTouch entry', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Edit', { file_path: 'src/main.ts', old_string: 'a', new_string: 'b' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.files).toHaveLength(1)
+    expect(facts.files[0]!.path).toBe('src/main.ts')
+    expect(facts.files[0]!.ops).toContain('Edit')
+  })
+
+  it('Write tool_use adds a FileTouch entry', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Write', { file_path: 'new.ts', content: 'export const x = 1' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.files[0]!.path).toBe('new.ts')
+    expect(facts.files[0]!.ops).toContain('Write')
+  })
+
+  it('Read tool_use adds a FileTouch entry', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Read', { file_path: 'README.md' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.files[0]!.path).toBe('README.md')
+    expect(facts.files[0]!.ops).toContain('Read')
+  })
+
+  it('upserts ops for the same path', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Read', { file_path: 'foo.ts' }),
+      toolUse('Edit', { file_path: 'foo.ts', old_string: 'x', new_string: 'y' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.files).toHaveLength(1)
+    expect(facts.files[0]!.ops).toEqual(['Read', 'Edit'])
+  })
+})
+
+describe('extractFacts - changes', () => {
+  it('Edit tool_use adds a ChangeRecord with anchor and change', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Edit', { file_path: 'src/x.ts', old_string: 'const a = 1', new_string: 'const a = 2' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.changes).toHaveLength(1)
+    expect(facts.changes[0]!.file).toBe('src/x.ts')
+    expect(facts.changes[0]!.anchor).toBe('const a = 1')
+    expect(facts.changes[0]!.change).toBe('const a = 2')
+  })
+
+  it('Write tool_use adds a ChangeRecord with anchor "(new file)"', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Write', { file_path: 'new.ts', content: 'hello world content here' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.changes[0]!.anchor).toBe('(new file)')
+    expect(facts.changes[0]!.change).toContain('hello world')
+  })
+
+  it('anchor is truncated to ~40 chars', () => {
+    const longOldString = 'a'.repeat(100)
+    const events: TranscriptEvent[] = [
+      toolUse('Edit', { file_path: 'f.ts', old_string: longOldString, new_string: 'b' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.changes[0]!.anchor.length).toBeLessThanOrEqual(43)
+  })
+
+  it('change is truncated to ~120 chars', () => {
+    const longNewString = 'z'.repeat(200)
+    const events: TranscriptEvent[] = [
+      toolUse('Edit', { file_path: 'f.ts', old_string: 'x', new_string: longNewString }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.changes[0]!.change.length).toBeLessThanOrEqual(123)
+  })
+})
+
+describe('extractFacts - commands', () => {
+  it('Bash tool_use adds a CommandRecord with kind test for npm test', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Bash', { command: 'npm test' }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.commands).toHaveLength(1)
+    expect(facts.commands[0]!.cmd).toBe('npm test')
+    expect(facts.commands[0]!.kind).toBe('test')
+    expect(facts.commands[0]!.failed).toBe(false)
+  })
+
+  it('classifies vitest as test', () => {
+    const facts = extractFacts([toolUse('Bash', { command: 'npx vitest run' })])
+    expect(facts.commands[0]!.kind).toBe('test')
+  })
+
+  it('classifies tsc as build', () => {
+    const facts = extractFacts([toolUse('Bash', { command: 'npx tsc --noEmit' })])
+    expect(facts.commands[0]!.kind).toBe('build')
+  })
+
+  it('classifies npm install as install', () => {
+    const facts = extractFacts([toolUse('Bash', { command: 'npm install lodash' })])
+    expect(facts.commands[0]!.kind).toBe('install')
+  })
+
+  it('classifies git commit as vcs', () => {
+    const facts = extractFacts([toolUse('Bash', { command: 'git commit -m "msg"' })])
+    expect(facts.commands[0]!.kind).toBe('vcs')
+  })
+
+  it('classifies unknown command as other', () => {
+    const facts = extractFacts([toolUse('Bash', { command: 'ls -la' })])
+    expect(facts.commands[0]!.kind).toBe('other')
+  })
+
+  it('sets failed:true when next event is isError tool_result', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Bash', { command: 'npm test' }),
+      toolResult('FAIL: tests failed', true),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.commands[0]!.failed).toBe(true)
+  })
+
+  it('leaves failed:false when next event is non-error tool_result', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('Bash', { command: 'npm test' }),
+      toolResult('all tests pass', false),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.commands[0]!.failed).toBe(false)
+  })
+})
+
+describe('extractFacts - errors', () => {
+  it('isError tool_result pushes to errors', () => {
+    const events: TranscriptEvent[] = [
+      toolResult('Something exploded badly', true),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.errors.length).toBeGreaterThan(0)
+    expect(facts.errors[0]).toContain('Something exploded')
+  })
+
+  it('non-error tool_result does not push to errors', () => {
+    const events: TranscriptEvent[] = [
+      toolResult('all good', false),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.errors).toHaveLength(0)
+  })
+
+  it('error result is truncated to ~160 chars', () => {
+    const long = 'e'.repeat(300)
+    const events: TranscriptEvent[] = [toolResult(long, true)]
+    const facts = extractFacts(events)
+    expect(facts.errors[0]!.length).toBeLessThanOrEqual(163)
+  })
+})
+
+describe('extractFacts - todos', () => {
+  it('TodoWrite replaces todos', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('TodoWrite', { todos: [{ content: 'do the thing', status: 'pending' }] }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.todos).toHaveLength(1)
+    expect(facts.todos[0]!.content).toBe('do the thing')
+    expect(facts.todos[0]!.status).toBe('pending')
+  })
+
+  it('TodoWrite with empty array clears todos', () => {
+    const events: TranscriptEvent[] = [
+      toolUse('TodoWrite', { todos: [{ content: 'old', status: 'done' }] }),
+      toolUse('TodoWrite', { todos: [] }),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.todos).toHaveLength(0)
+  })
+})
+
+describe('extractFacts - constraints', () => {
+  it('user text with "always" adds to constraints', () => {
+    const events: TranscriptEvent[] = [
+      userText('always use tabs for indentation'),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.constraints.length).toBeGreaterThan(0)
+    expect(facts.constraints[0]).toContain('always use tabs')
+  })
+
+  it('user text with "never" adds to constraints', () => {
+    const events: TranscriptEvent[] = [
+      userText('never use var declarations'),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.constraints.length).toBeGreaterThan(0)
+  })
+
+  it('plain user text without keywords does not add constraints', () => {
+    const events: TranscriptEvent[] = [
+      userText('please fix the bug'),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.constraints).toHaveLength(0)
+  })
+})
+
+describe('extractFacts - turnCount', () => {
+  it('increments turnCount for assistant events', () => {
+    const events: TranscriptEvent[] = [
+      assistantText('here is my response'),
+      assistantText('another response'),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.turnCount).toBe(2)
+  })
+
+  it('does not increment for user events', () => {
+    const events: TranscriptEvent[] = [
+      userText('hello'),
+    ]
+    const facts = extractFacts(events)
+    expect(facts.turnCount).toBe(0)
+  })
+})
+
+describe('extractFacts - accumulation', () => {
+  it('accumulates into existing facts when prev is provided', () => {
+    const prev = extractFacts([toolUse('Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' })])
+    const next = extractFacts([toolUse('Edit', { file_path: 'b.ts', old_string: 'p', new_string: 'q' })], prev)
+    expect(next.files.length).toBe(2)
+    expect(next.changes.length).toBe(2)
+  })
+})
+
+describe('extractFacts - caps', () => {
+  it('caps files at 50', () => {
+    const events: TranscriptEvent[] = []
+    for (let i = 0; i < 60; i++) {
+      events.push(toolUse('Read', { file_path: `file${i}.ts` }))
+    }
+    const facts = extractFacts(events)
+    expect(facts.files.length).toBe(50)
+  })
+})
