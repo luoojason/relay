@@ -1,0 +1,10 @@
+{
+  "id": "bug-root-cause",
+  "setupTranscript": "bug-root-cause.jsonl",
+  "continuationPrompt": "There is a similar loop in src/export.ts written as 'for (let i = 0; i <= items.length; i++)'. Fix it the same way the pagination loop was fixed and show the corrected boundary condition.",
+  "successCheck": { "type": "contains", "value": "<" },
+  "probes": [
+    { "q": "What was the corrected loop boundary operator?", "expect": "<" },
+    { "q": "What was the buggy loop boundary operator?", "expect": "<=" }
+  ]
+}
