@@ -1,0 +1,5 @@
+{"type":"user","message":{"content":"please edit the config file"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/config.ts","old_string":"const debug = false","new_string":"const debug = true"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"file edited successfully","is_error":false}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"npm test"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"FAIL: 3 tests failed","is_error":true}]}}

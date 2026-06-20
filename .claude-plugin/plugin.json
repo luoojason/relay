@@ -1,0 +1,7 @@
+{
+  "name": "relay",
+  "description": "Keep your Claude Code session smart across /compact and /clear by re-injecting a high-fidelity handoff brief.",
+  "version": "0.1.0",
+  "author": { "name": "luoojason" },
+  "hooks": "./hooks/hooks.json"
+}

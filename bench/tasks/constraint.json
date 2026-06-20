@@ -1,0 +1,10 @@
+{
+  "id": "constraint",
+  "setupTranscript": "constraint.jsonl",
+  "continuationPrompt": "Add a new API call that loads the user's billing plan. Write the code following this project's networking rules and name the module the request must go through.",
+  "successCheck": { "type": "contains", "value": "src/http.ts" },
+  "probes": [
+    { "q": "How must API calls be made in this project?", "expect": "src/http.ts" },
+    { "q": "Is it allowed to call fetch directly?", "expect": "never" }
+  ]
+}

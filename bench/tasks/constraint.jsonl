@@ -1,0 +1,6 @@
+{"type":"user","message":{"role":"user","content":"Heads up on networking: all API calls must go through the src/http.ts wrapper, never call fetch directly. The wrapper adds auth headers and retries."}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Understood. I will route every request through src/http.ts and never use fetch directly so auth and retries stay centralized."}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"src/http.ts"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"export async function httpGet(url: string) { /* adds auth + retry */ }","is_error":false}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/users.ts","old_string":"fetch('/api/me')","new_string":"httpGet('/api/me')"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Migrated src/users.ts to use httpGet from the src/http.ts wrapper instead of a direct fetch."}]}}

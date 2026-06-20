@@ -14,8 +14,7 @@ relay makes the handoff lossless where it can be (facts kept verbatim) and smart
 ## Goals (v1)
 
 - A Claude Code plugin that works automatically and transparently (no habit to learn).
-- Fix the compact path: steer Claude's own compaction to a high-fidelity, fact-preserving schema.
-- Fix the clear path: pre-stage a current brief and re-inject it into the fresh session via SessionStart.
+- Fix both the compact and clear paths: re-inject a high-fidelity, fact-preserving brief via SessionStart (which fires on `source` compact and clear). [Updated 2026-06-20: PreCompact cannot steer compaction, see docs/hook-contract.md; SessionStart re-injection covers both events.]
 - Key-free: all synthesis runs on the live session the user already pays for (no API key, no extra cost).
 - A continuation benchmark that produces a defensible fidelity number (relay% vs compact% vs full-context ceiling) and serves as the regression gate.
 
@@ -36,9 +35,7 @@ State lives in `.relay/` in the project root (inspectable; the plugin recommends
 
 Two events, handled where relay can actually intervene:
 
-**Compact path (model summarizes, so steer it).** The PreCompact hook runs the extractor (refresh `facts.json`) and feeds Claude's own compaction a strict high-fidelity schema, so the in-context summary preserves facts instead of prose-summarizing them. Compaction continues the same session, so no re-injection is needed.
-
-**Clear path (hard wipe, so pre-stage and re-inject).** A Stop hook (after each assistant turn) cheaply refreshes `facts.json`/`brief.md` deterministically, so even an unannounced `/clear` has current facts. The synthesized "why" stays key-free via a small standing instruction (injected at SessionStart) that has the agent append one-liners to `journal.md` as it makes decisions. The SessionStart hook (`source` = clear/resume/startup) reads `brief.md` and injects it as `additionalContext`.
+**Both paths via SessionStart re-injection.** [Updated 2026-06-20 after hook-contract verification: PreCompact cannot steer compaction, but SessionStart fires on `source` = compact AND clear, so one mechanism covers both.] A Stop hook (after each assistant turn) cheaply refreshes `facts.json`/`brief.md` deterministically, so the brief is always current even before an unannounced `/clear`. The PreCompact hook does a final refresh right before compaction (it cannot steer the summary, only refresh our brief). The synthesized "why" stays key-free via a small standing instruction (injected at SessionStart) that has the agent append one-liners to `journal.md` as it makes decisions. The SessionStart hook (`source` = compact/clear/resume) reads `brief.md` and injects it as `additionalContext`. After a compact this layers exact facts on top of Claude's lossy summary; after a clear it repopulates the wiped context.
 
 **Safety net.** A `/relay` slash command has the live session synthesize a full brief on demand (useful right before a deliberate clear; also the manual fallback if hooks are unavailable).
 
