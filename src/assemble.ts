@@ -61,10 +61,12 @@ export function assembleBrief(
     .map(t => `- ${t.content}`)
     .join('\n') || '_none_'
 
-  // Gotchas: errors
-  const gotchasBody = facts.errors.length
-    ? facts.errors.map(e => `- ${e}`).join('\n')
-    : '_none_'
+  // Gotchas: errors + user constraints
+  const gotchasLines = [
+    ...facts.errors.map(e => `- ${e}`),
+    ...facts.constraints.map(c => `- ${c}`),
+  ]
+  const gotchasBody = gotchasLines.length ? gotchasLines.join('\n') : '_none_'
 
   // Commands
   const commandsBody = facts.commands.length

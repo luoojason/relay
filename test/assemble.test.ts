@@ -104,6 +104,15 @@ describe('assembleBrief', () => {
     expect(brief).not.toContain('truncated to fit budget')
   })
 
+  it('includes user constraints under Gotchas', () => {
+    const facts = emptyFacts()
+    facts.constraints.push('never call fetch directly')
+    const brief = assembleBrief(facts, '', '')
+    const gotchasIdx = brief.indexOf('## Gotchas')
+    const afterGotchas = brief.slice(gotchasIdx)
+    expect(afterGotchas).toContain('never call fetch directly')
+  })
+
   it('sections appear in the correct order', () => {
     const brief = assembleBrief(emptyFacts(), '', '')
     const order = ['## Goal', '## Current task', '## Files in play', '## Recent changes', '## Decisions', '## Next steps', '## Gotchas', '## Commands']
