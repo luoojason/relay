@@ -5,3 +5,4 @@ dist/
 .relay/
 coverage/
 *.tsbuildinfo
+.superpowers/
