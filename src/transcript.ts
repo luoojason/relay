@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises'
-import { stat } from 'node:fs/promises'
+import { open, stat } from 'node:fs/promises'
 import type { TranscriptEvent } from './types.js'
 
 interface RawBlock {
@@ -9,6 +8,8 @@ interface RawBlock {
   content?: unknown
   is_error?: boolean
   text?: string
+  id?: string
+  tool_use_id?: string
 }
 
 interface RawMessage {
@@ -52,12 +53,14 @@ function parseRecord(raw: RawRecord): TranscriptEvent[] {
         kind: 'tool_use',
         tool: block.name ?? '',
         input: block.input ?? {},
+        id: block.id,
       })
     } else if (block.type === 'tool_result') {
       events.push({
         kind: 'tool_result',
         result: stringifyContent(block.content),
         isError: !!block.is_error,
+        toolUseId: block.tool_use_id,
       })
     } else {
       // text or string content
@@ -100,11 +103,19 @@ export async function readNewEvents(
     return { events: [], newOffset: fromOffset }
   }
 
-  const buf = await readFile(path)
-  const slice = buf.subarray(fromOffset, size)
-  const text = slice.toString('utf8')
+  // Read only the new bytes [fromOffset, size) instead of the whole file.
+  const len = size - fromOffset
+  const buf = Buffer.alloc(len)
+  const fh = await open(path, 'r')
+  try {
+    await fh.read(buf, 0, len, fromOffset)
+  } finally {
+    await fh.close()
+  }
+  const text = buf.toString('utf8')
 
-  // Only parse complete lines (ending with newline)
+  // Only parse complete lines (ending with newline). fromOffset always lands
+  // on a byte boundary (the byte after a prior newline), so decoding is safe.
   const lastNewline = text.lastIndexOf('\n')
   const complete = lastNewline === -1 ? '' : text.slice(0, lastNewline + 1)
   const consumed = fromOffset + Buffer.byteLength(complete, 'utf8')

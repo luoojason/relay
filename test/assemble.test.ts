@@ -113,6 +113,18 @@ describe('assembleBrief', () => {
     expect(afterGotchas).toContain('never call fetch directly')
   })
 
+  it('keeps constraint and decision over a large file dump under a tight budget', () => {
+    const facts = emptyFacts()
+    for (let i = 0; i < 50; i++) {
+      facts.files.push({ path: `src/area/component-${i}.ts`, ops: ['Edit', 'Read'], order: i })
+    }
+    facts.constraints.push('never commit secrets to the repo')
+    const journal = '- decided to use a FileHandle for incremental reads\n'
+    const brief = assembleBrief(facts, journal, '', { tokenBudget: 150 })
+    expect(brief).toContain('never commit secrets to the repo')
+    expect(brief).toContain('decided to use a FileHandle')
+  })
+
   it('sections appear in the correct order', () => {
     const brief = assembleBrief(emptyFacts(), '', '')
     const order = ['## Goal', '## Current task', '## Files in play', '## Recent changes', '## Decisions', '## Next steps', '## Gotchas', '## Commands']

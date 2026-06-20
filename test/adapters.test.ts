@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -45,6 +45,36 @@ describe('runStop', () => {
     expect(facts).not.toBeNull()
     expect(Array.isArray(facts!.files)).toBe(true)
     expect(Array.isArray(facts!.commands)).toBe(true)
+  })
+
+  it('resets the offset when the transcript path changes (offset is keyed per transcript)', async () => {
+    // Refresh against fixture A advances the offset to the end of A.
+    await runStop({ cwd: tmp, transcript_path: fixtureAbs })
+    const stateA = await readJson<{ lastOffset: number; transcriptPath: string }>(
+      join(tmp, '.relay', 'state.json')
+    )
+    expect(stateA!.lastOffset).toBeGreaterThan(0)
+    expect(stateA!.transcriptPath).toBe(fixtureAbs)
+
+    // Build a DIFFERENT, smaller transcript B with a marker unique to B.
+    const transcriptB = join(tmp2, 'sessionB.jsonl')
+    const uniquePath = 'src/UNIQUE_B_MARKER.ts'
+    const lineB = JSON.stringify({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: uniquePath, old_string: 'x', new_string: 'y' } }] },
+    })
+    await writeFile(transcriptB, lineB + '\n', 'utf8')
+
+    // Refresh against B. The stale (larger) offset from A must not skip B;
+    // B must be read from 0 so its content shows up in facts.
+    await runStop({ cwd: tmp, transcript_path: transcriptB })
+    const facts = await readJson<Facts>(join(tmp, '.relay', 'facts.json'))
+    expect(facts!.files.some(f => f.path === uniquePath)).toBe(true)
+
+    const stateB = await readJson<{ lastOffset: number; transcriptPath: string }>(
+      join(tmp, '.relay', 'state.json')
+    )
+    expect(stateB!.transcriptPath).toBe(transcriptB)
   })
 })
 

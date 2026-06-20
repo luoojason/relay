@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 export function relayPaths(cwd: string): {
@@ -51,4 +51,12 @@ export async function writeText(path: string, s: string): Promise<void> {
 export async function ensureRelayDir(cwd: string): Promise<void> {
   const { dir } = relayPaths(cwd)
   await mkdir(dir, { recursive: true })
+
+  // Drop a .gitignore so a consumer repo never commits .relay contents.
+  const gitignore = join(dir, '.gitignore')
+  try {
+    await access(gitignore)
+  } catch {
+    await writeFile(gitignore, '*\n', 'utf8')
+  }
 }

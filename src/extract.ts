@@ -1,4 +1,5 @@
 import type { TranscriptEvent, Facts, FileTouch, ChangeRecord, CommandRecord, Todo } from './types.js'
+import { redactSecrets } from './redact.js'
 
 const CAP_FILES = 50
 const CAP_CHANGES = 30
@@ -53,6 +54,16 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
 
   let runningOrder = facts.files.length + facts.changes.length
 
+  // Correlate tool_result back to its tool_use by id, so a command's failure
+  // is read from its own result rather than whatever event happens to be next
+  // (parallel tool calls break adjacency).
+  const resultByToolUse = new Map<string, boolean>()
+  for (const ev of events) {
+    if (ev.kind === 'tool_result' && ev.toolUseId) {
+      resultByToolUse.set(ev.toolUseId, !!ev.isError)
+    }
+  }
+
   for (let i = 0; i < events.length; i++) {
     const ev = events[i]!
     const next = events[i + 1]
@@ -77,8 +88,8 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
           const newString = typeof input['new_string'] === 'string' ? input['new_string'] : ''
           facts.changes.push({
             file: filePath,
-            anchor: trunc(oldString, 40),
-            change: trunc(newString, 120),
+            anchor: trunc(redactSecrets(oldString), 40),
+            change: trunc(redactSecrets(newString), 120),
           })
         } else if (tool === 'Write') {
           const content = typeof input['content'] === 'string'
@@ -89,12 +100,17 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
           facts.changes.push({
             file: filePath,
             anchor: '(new file)',
-            change: trunc(content, 120),
+            change: trunc(redactSecrets(content), 120),
           })
         }
       } else if (tool === 'Bash') {
-        const cmd = typeof input['command'] === 'string' ? input['command'] : ''
-        const failed = !!(next && next.kind === 'tool_result' && next.isError)
+        const rawCmd = typeof input['command'] === 'string' ? input['command'] : ''
+        const cmd = redactSecrets(rawCmd)
+        // Prefer id-based correlation; fall back to adjacency for transcripts
+        // without tool block ids, then to false if there is no result yet.
+        const failed = ev.id && resultByToolUse.has(ev.id)
+          ? resultByToolUse.get(ev.id)!
+          : !!(next && next.kind === 'tool_result' && next.isError)
         facts.commands.push({ cmd, kind: classifyCommand(cmd), failed })
       } else if (tool === 'TodoWrite') {
         const rawTodos = Array.isArray(input['todos']) ? input['todos'] : []
@@ -109,7 +125,7 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
       }
     } else if (ev.kind === 'tool_result') {
       if (ev.isError) {
-        facts.errors.push(trunc(ev.result ?? '', 160))
+        facts.errors.push(trunc(redactSecrets(ev.result ?? ''), 160))
       }
     } else if (ev.kind === 'user') {
       const text = ev.text ?? ''

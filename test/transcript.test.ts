@@ -139,4 +139,47 @@ describe('readNewEvents', () => {
     expect(second.events).toHaveLength(0)
     expect(second.newOffset).toBe(first.newOffset)
   })
+
+  it('returns only events appended after a non-zero offset', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'relay-incr-'))
+    const fp = join(dir, 's.jsonl')
+    const l1 = JSON.stringify({ type: 'user', message: { content: 'first' } })
+    await writeFile(fp, l1 + '\n', 'utf8')
+    const first = await readNewEvents(fp, 0)
+    expect(first.events).toHaveLength(1)
+
+    const { appendFile } = await import('node:fs/promises')
+    const l2 = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'echo second' } }] } })
+    await appendFile(fp, l2 + '\n', 'utf8')
+
+    const second = await readNewEvents(fp, first.newOffset)
+    expect(second.events).toHaveLength(1)
+    const tu = second.events.find(e => e.kind === 'tool_use')
+    expect(tu).toBeDefined()
+    expect((tu!.input as Record<string, unknown>)['command']).toBe('echo second')
+
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('keeps byte offsets correct across multibyte characters', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'relay-mb-'))
+    const fp = join(dir, 's.jsonl')
+    // 3-byte UTF-8 characters built without typed escapes.
+    const wide = String.fromCharCode(0x4e16) + String.fromCharCode(0x754c)
+    const l1 = JSON.stringify({ type: 'user', message: { content: 'hello ' + wide } })
+    await writeFile(fp, l1 + '\n', 'utf8')
+    const first = await readNewEvents(fp, 0)
+    const { statSync } = require('fs') as typeof import('fs')
+    expect(first.newOffset).toBe(statSync(fp).size)
+
+    const { appendFile } = await import('node:fs/promises')
+    const l2 = JSON.stringify({ type: 'user', message: { content: wide + ' world' } })
+    await appendFile(fp, l2 + '\n', 'utf8')
+
+    const second = await readNewEvents(fp, first.newOffset)
+    expect(second.events).toHaveLength(1)
+    expect(second.events[0]!.text).toContain(wide)
+
+    await rm(dir, { recursive: true, force: true })
+  })
 })

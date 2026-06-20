@@ -1,9 +1,9 @@
-import { relayPaths, readJson, writeJson, readText, writeText } from './state.js'
+import { relayPaths, readJson, writeJson, readText, writeText, ensureRelayDir } from './state.js'
 import { readNewEvents } from './transcript.js'
 import { extractFacts } from './extract.js'
 import { readJournal } from './journal.js'
 import { assembleBrief } from './assemble.js'
-import type { RelayState, Facts } from './types.js'
+import type { RelayState, Facts, TranscriptEvent } from './types.js'
 
 export interface HookInput {
   transcript_path?: string
@@ -19,20 +19,29 @@ export async function refresh(input: HookInput): Promise<void> {
   const { cwd, transcript_path } = input
   const paths = relayPaths(cwd)
 
+  // Make sure .relay (and its .gitignore) exist before anything is written.
+  await ensureRelayDir(cwd)
+
   // Load state, default to empty
   const state: RelayState = (await readJson<RelayState>(paths.state)) ?? {
     lastOffset: 0,
     lastSummary: '',
     updatedAt: '',
+    transcriptPath: '',
   }
 
-  let newOffset = state.lastOffset
+  // The offset is only meaningful for the transcript it was taken against.
+  // If the path is new or different, the stored offset is stale -> read from 0.
+  const samePath =
+    transcript_path !== undefined && state.transcriptPath === transcript_path
+  const fromOffset = samePath ? state.lastOffset : 0
+  let newOffset = fromOffset
 
   // Incrementally read new events from transcript if provided
-  let newEvents: import('./types.js').TranscriptEvent[] = []
+  let newEvents: TranscriptEvent[] = []
   if (transcript_path) {
     try {
-      const result = await readNewEvents(transcript_path, state.lastOffset)
+      const result = await readNewEvents(transcript_path, fromOffset)
       newEvents = result.events
       newOffset = result.newOffset
     } catch {
@@ -54,11 +63,12 @@ export async function refresh(input: HookInput): Promise<void> {
   const brief = assembleBrief(facts, journal, state.lastSummary)
   await writeText(paths.brief, brief)
 
-  // Persist updated state
+  // Persist updated state, keyed to the transcript the offset belongs to.
   const updatedState: RelayState = {
     lastOffset: newOffset,
     lastSummary: state.lastSummary,
     updatedAt: new Date().toISOString(),
+    transcriptPath: transcript_path ?? state.transcriptPath ?? '',
   }
   await writeJson(paths.state, updatedState)
 }

@@ -103,4 +103,10 @@ describe('ensureRelayDir', () => {
     await ensureRelayDir(tmpDir)
     await expect(ensureRelayDir(tmpDir)).resolves.toBeUndefined()
   })
+
+  it('writes a .relay/.gitignore containing *', async () => {
+    await ensureRelayDir(tmpDir)
+    const result = await readText(join(tmpDir, '.relay', '.gitignore'))
+    expect(result.trim()).toBe('*')
+  })
 })

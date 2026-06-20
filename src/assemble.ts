@@ -8,6 +8,17 @@ interface AssembleOpts {
   tokenBudget?: number
 }
 
+// Per-section recency caps applied before the global token budget, so the
+// high-volume deterministic sections cannot crowd everything else out.
+const SECTION_CAP_FILES = 15
+const SECTION_CAP_CHANGES = 10
+const SECTION_CAP_COMMANDS = 12
+
+// These sections carry the highest-signal context and must not be the first
+// dropped under truncation; budget is reserved for them ahead of the large
+// Files / Recent changes dumps.
+const PROTECTED = new Set(['Decisions', 'Gotchas', 'Commands'])
+
 function buildSection(header: string, body: string): string {
   return `## ${header}\n${body}\n`
 }
@@ -41,14 +52,16 @@ export function assembleBrief(
     .join('\n')
   const currentTaskBody = [pendingTodos, doneTodos].filter(Boolean).join('\n') || '_no active todos_'
 
-  // Files in play
-  const filesBody = facts.files.length
-    ? facts.files.map(f => `- ${f.path} (${f.ops.join(', ')})`).join('\n')
+  // Files in play (most recent only)
+  const recentFiles = facts.files.slice(-SECTION_CAP_FILES)
+  const filesBody = recentFiles.length
+    ? recentFiles.map(f => `- ${f.path} (${f.ops.join(', ')})`).join('\n')
     : '_none_'
 
-  // Recent changes
-  const changesBody = facts.changes.length
-    ? facts.changes.map(c => `- **${c.file}**: \`${c.anchor}\` -> \`${c.change}\``).join('\n')
+  // Recent changes (most recent only)
+  const recentChanges = facts.changes.slice(-SECTION_CAP_CHANGES)
+  const changesBody = recentChanges.length
+    ? recentChanges.map(c => `- **${c.file}**: \`${c.anchor}\` -> \`${c.change}\``).join('\n')
     : '_none_'
 
   // Decisions from journal + rest of summary
@@ -68,9 +81,10 @@ export function assembleBrief(
   ]
   const gotchasBody = gotchasLines.length ? gotchasLines.join('\n') : '_none_'
 
-  // Commands
-  const commandsBody = facts.commands.length
-    ? facts.commands.map(c => `- \`${c.cmd}\` [${c.kind}]${c.failed ? ' FAILED' : ''}`).join('\n')
+  // Commands (most recent only)
+  const recentCommands = facts.commands.slice(-SECTION_CAP_COMMANDS)
+  const commandsBody = recentCommands.length
+    ? recentCommands.map(c => `- \`${c.cmd}\` [${c.kind}]${c.failed ? ' FAILED' : ''}`).join('\n')
     : '_none_'
 
   // Sections in order
@@ -85,14 +99,39 @@ export function assembleBrief(
     ['Commands', commandsBody],
   ]
 
+  const rendered = sections.map(([header, body]) => {
+    const text = buildSection(header, body)
+    return { header, text, tokens: estimateTokens(text), isProtected: PROTECTED.has(header) }
+  })
+
   let result = ''
-  for (const [header, body] of sections) {
-    const section = buildSection(header, body)
-    if (estimateTokens(result + section) > budget) {
-      result += '\n_(brief truncated to fit budget)_'
-      return result
+  let truncated = false
+  for (let i = 0; i < rendered.length; i++) {
+    const sec = rendered[i]!
+    if (sec.isProtected) {
+      // Always keep a protected section when it still fits the remaining budget.
+      if (estimateTokens(result + sec.text) <= budget) {
+        result += sec.text
+      } else {
+        truncated = true
+      }
+      continue
     }
-    result += section
+    // For non-protected sections, reserve room for any protected sections that
+    // come later so the big dumps cannot starve them.
+    let reserve = 0
+    for (let j = i + 1; j < rendered.length; j++) {
+      if (rendered[j]!.isProtected) reserve += rendered[j]!.tokens
+    }
+    if (estimateTokens(result + sec.text) + reserve <= budget) {
+      result += sec.text
+    } else {
+      truncated = true
+    }
+  }
+
+  if (truncated) {
+    result += '\n_(brief truncated to fit budget)_'
   }
 
   return result

@@ -5,6 +5,10 @@ export interface TranscriptEvent {
   input?: Record<string, unknown>
   result?: string
   isError?: boolean
+  // tool_use block id, used to correlate a result back to its call
+  id?: string
+  // tool_result's reference to the tool_use it answers
+  toolUseId?: string
 }
 
 export interface FileTouch {
@@ -46,4 +50,7 @@ export interface RelayState {
   lastOffset: number
   lastSummary: string
   updatedAt: string
+  // The transcript path the offset was taken against. The offset is only
+  // valid for this exact path; a different path resets the offset to 0.
+  transcriptPath: string
 }

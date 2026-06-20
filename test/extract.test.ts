@@ -152,6 +152,48 @@ describe('extractFacts - commands', () => {
     const facts = extractFacts(events)
     expect(facts.commands[0]!.failed).toBe(false)
   })
+
+  it('correlates result to tool_use by id for parallel commands out of order', () => {
+    // Two parallel Bash calls in one turn; results arrive in a separate block
+    // list and not adjacent to their calls. Adjacency would mis-attribute B.
+    const events: TranscriptEvent[] = [
+      { kind: 'tool_use', tool: 'Bash', input: { command: 'run A' }, id: 'tu_A' },
+      { kind: 'tool_use', tool: 'Bash', input: { command: 'run B' }, id: 'tu_B' },
+      { kind: 'tool_result', result: 'A ok', isError: false, toolUseId: 'tu_A' },
+      { kind: 'tool_result', result: 'B blew up', isError: true, toolUseId: 'tu_B' },
+    ]
+    const facts = extractFacts(events)
+    const a = facts.commands.find(c => c.cmd === 'run A')!
+    const b = facts.commands.find(c => c.cmd === 'run B')!
+    expect(a.failed).toBe(false)
+    expect(b.failed).toBe(true)
+  })
+})
+
+describe('extractFacts - secret redaction', () => {
+  it('redacts secrets in a stored Bash command', () => {
+    const facts = extractFacts([
+      toolUse('Bash', { command: 'export AWS_SECRET_ACCESS_KEY=AKIAEXAMPLE000000000000' }),
+    ])
+    expect(facts.commands[0]!.cmd).toContain('[REDACTED]')
+    expect(facts.commands[0]!.cmd).not.toContain('AKIAEXAMPLE')
+  })
+
+  it('redacts secrets inside change records', () => {
+    const facts = extractFacts([
+      toolUse('Edit', { file_path: 'f.ts', old_string: 'x', new_string: 'API_KEY=topsecretvalue123' }),
+    ])
+    expect(facts.changes[0]!.change).toContain('[REDACTED]')
+    expect(facts.changes[0]!.change).not.toContain('topsecretvalue123')
+  })
+
+  it('redacts secrets in error results', () => {
+    const facts = extractFacts([
+      toolResult('failed with token Bearer abcDEF123ghiJKL456mno', true),
+    ])
+    expect(facts.errors[0]).toContain('[REDACTED]')
+    expect(facts.errors[0]).not.toContain('abcDEF123ghiJKL456mno')
+  })
 })
 
 describe('extractFacts - errors', () => {
