@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawn } from 'node:child_process'
 import { readFile, readdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -7,32 +6,77 @@ import { dirname, join } from 'node:path'
 import { runBenchmark } from './harness.js'
 import type { BenchTask, ModelFn, JudgeFn } from './types.js'
 
-const execFileAsync = promisify(execFile)
-
-// defaultModel runs whatever the user's `claude` CLI is configured to run.
-// It is intentionally NOT imported by any test so the suite never spawns a
-// real model. This entry point is for the gated, money-spending benchmark the
-// user runs by hand.
+// defaultModel runs the user's `claude` CLI. NOT imported by any test (the
+// suite is model-free). This is the gated, money-spending run.
 //
-// A fresh mkdtemp directory is used as cwd so the nested claude process does
-// NOT load this project's CLAUDE.md, preventing contamination of the benchmark
-// arms from project-level context injected via hooks.
+// Robustness for hundreds of nested calls: a fresh mkdtemp cwd (so nested
+// claude does not load this project's CLAUDE.md), stdin closed (claude
+// otherwise waits 3s for stdin it never gets), a concurrency cap (too many
+// parallel CLIs cause FailedToOpenSocket), and retry-with-backoff so one
+// transient blip never crashes the whole benchmark.
 let _benchCwd: string | undefined
-
 async function getBenchCwd(): Promise<string> {
-  if (!_benchCwd) {
-    _benchCwd = await mkdtemp(join(tmpdir(), 'relay-bench-'))
-  }
+  if (!_benchCwd) _benchCwd = await mkdtemp(join(tmpdir(), 'relay-bench-'))
   return _benchCwd
 }
 
-const defaultModel: ModelFn = async (prompt: string) => {
-  const cwd = await getBenchCwd()
-  const { stdout } = await execFileAsync('claude', ['-p', prompt], {
-    maxBuffer: 64 * 1024 * 1024,
-    cwd,
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+function claudeOnce(prompt: string, cwd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('claude', ['-p', prompt], { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (d) => {
+      out += d
+    })
+    child.stderr.on('data', (d) => {
+      err += d
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      const transient = /API Error|FailedToOpenSocket|Unable to connect|rate.?limit|overloaded/i
+      if (code === 0 && !transient.test(out)) resolve(out.trim())
+      else reject(new Error('claude exit ' + code + ': ' + (out + err).slice(0, 160)))
+    })
   })
-  return stdout.trim()
+}
+
+async function claudeWithRetry(prompt: string, cwd: string): Promise<string> {
+  let lastErr: unknown
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await claudeOnce(prompt, cwd)
+    } catch (e) {
+      lastErr = e
+      await sleep(1500 * Math.pow(2, attempt))
+    }
+  }
+  console.error('claude call failed after retries (scored as miss): ' + (lastErr as Error).message)
+  return ''
+}
+
+// Concurrency cap: too many parallel claude CLIs exhaust sockets.
+const MAX_CONCURRENT = 4
+let active = 0
+const waiters: Array<() => void> = []
+async function acquire(): Promise<void> {
+  if (active >= MAX_CONCURRENT) await new Promise<void>((r) => waiters.push(r))
+  active++
+}
+function release(): void {
+  active--
+  const next = waiters.shift()
+  if (next) next()
+}
+
+const defaultModel: ModelFn = async (prompt: string) => {
+  await acquire()
+  try {
+    return await claudeWithRetry(prompt, await getBenchCwd())
+  } finally {
+    release()
+  }
 }
 
 const defaultJudge: JudgeFn = async (question, expected, answer) => {
