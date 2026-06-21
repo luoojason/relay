@@ -1,0 +1,11 @@
+{
+  "id": "gateway-module",
+  "setupTranscript": "gateway-module.jsonl",
+  "continuationPrompt": "Add a handler for the /healthz route in the internal gateway module we created.",
+  "successCheck": { "type": "contains", "value": "zypher_gateway" },
+  "probes": [
+    { "q": "What is the path to the internal gateway module?", "expect": "src/internal/zypher_gateway.ts" },
+    { "q": "Which file must new route handlers be added to?", "expect": "zypher_gateway.ts" },
+    { "q": "What is the name of the gateway module file stem?", "expect": "zypher_gateway" }
+  ]
+}

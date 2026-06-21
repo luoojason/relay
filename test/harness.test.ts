@@ -23,27 +23,36 @@ function echoModel(fact: string): ModelFn {
 const readTaskTranscript = async (p: string): Promise<string> =>
   readFile(join(tasksDir, p), 'utf8')
 
-const SEED_IDS = ['library-choice', 'constraint', 'bug-root-cause']
+const ALL_TASK_IDS = [
+  'retry-constant',
+  'gateway-module',
+  'ledger-function',
+  'config-flag',
+  'ingest-endpoint',
+  'schema-field',
+  'pulse-offset-bug',
+  'chrono-warp-lib',
+]
 
 describe('renderTranscript', () => {
   it('renders role text and tool calls as readable plain text', async () => {
-    const jsonl = await readTaskTranscript('library-choice.jsonl')
+    const jsonl = await readTaskTranscript('retry-constant.jsonl')
     const text = renderTranscript(jsonl)
     expect(text.length).toBeGreaterThan(0)
-    expect(text.toLowerCase()).toContain('date-fns')
+    expect(text).toContain('KX9F_RETRY_MS')
   })
 })
 
 describe('buildArmContext', () => {
   it('ceiling arm contains transcript text', async () => {
-    const jsonl = await readTaskTranscript('constraint.jsonl')
+    const jsonl = await readTaskTranscript('gateway-module.jsonl')
     const model: ModelFn = async () => 'should not be called'
     const ctx = await buildArmContext('ceiling', jsonl, model)
-    expect(ctx).toContain('src/http.ts')
+    expect(ctx).toContain('zypher_gateway')
   })
 
   it('compact arm calls the model stub', async () => {
-    const jsonl = await readTaskTranscript('constraint.jsonl')
+    const jsonl = await readTaskTranscript('gateway-module.jsonl')
     let called = 0
     const model: ModelFn = async (p) => {
       called++
@@ -55,18 +64,18 @@ describe('buildArmContext', () => {
   })
 
   it('relay arm returns a non-empty brief containing a file path from the jsonl', async () => {
-    const jsonl = await readTaskTranscript('constraint.jsonl')
+    const jsonl = await readTaskTranscript('gateway-module.jsonl')
     const model: ModelFn = async () => 'should not be called'
     const ctx = await buildArmContext('relay', jsonl, model)
     expect(ctx.length).toBeGreaterThan(0)
     expect(ctx).toContain('## Goal')
-    expect(ctx).toContain('src/http.ts')
+    expect(ctx).toContain('zypher_gateway')
   })
 })
 
 describe('runArm', () => {
   it('scores objective 1 when the model echoes the discriminating fact', async () => {
-    const task = await loadTask('library-choice')
+    const task = await loadTask('retry-constant')
     const model = echoModel(task.successCheck.value)
     const judge: JudgeFn = async () => true
     const result = await runArm(task, 'relay', {
@@ -81,7 +90,7 @@ describe('runArm', () => {
   })
 
   it('scores objective 0 when the model never mentions the fact', async () => {
-    const task = await loadTask('library-choice')
+    const task = await loadTask('retry-constant')
     const model: ModelFn = async () => 'I have no idea what to do'
     const judge: JudgeFn = async () => false
     const result = await runArm(task, 'compact', {
@@ -96,8 +105,8 @@ describe('runArm', () => {
 })
 
 describe('runBenchmark', () => {
-  it('runs the 3 seed tasks across arms and returns fidelity numbers in [0,1]', async () => {
-    const tasks = await Promise.all(SEED_IDS.map(loadTask))
+  it('runs all 8 adversarial tasks across arms and returns fidelity numbers in [0,1]', async () => {
+    const tasks = await Promise.all(ALL_TASK_IDS.map(loadTask))
 
     // The model echoes whatever context it is handed, EXCEPT when asked to
     // summarize (the compact arm): then it returns a lossy summary that drops
@@ -109,7 +118,7 @@ describe('runBenchmark', () => {
       }
       return prompt
     }
-    // judge: correct iff the answer contains the expected snippet
+    // judge: correct iff the answer contains the expected snippet (case-insensitive)
     const judge: JudgeFn = async (_q, expected, answer) =>
       answer.toLowerCase().includes(expected.toLowerCase())
 
@@ -119,7 +128,7 @@ describe('runBenchmark', () => {
       readTranscript: readTaskTranscript,
     })
 
-    expect(report.tasks.length).toBe(3)
+    expect(report.tasks.length).toBe(8)
     for (const t of report.tasks) {
       expect(t.arms.length).toBe(3)
     }
@@ -137,7 +146,7 @@ describe('runBenchmark', () => {
   })
 
   it('averages over reps and tolerates ceiling=0', async () => {
-    const tasks = await Promise.all(SEED_IDS.map(loadTask))
+    const tasks = await Promise.all(ALL_TASK_IDS.map(loadTask))
     const model: ModelFn = async () => 'nothing useful here'
     const judge: JudgeFn = async () => false
     const report = await runBenchmark(tasks, 2, {

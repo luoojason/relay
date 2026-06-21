@@ -1,0 +1,11 @@
+{
+  "id": "retry-constant",
+  "setupTranscript": "retry-constant.jsonl",
+  "continuationPrompt": "Add another call site in src/api/client.ts that uses the same retry interval constant we defined.",
+  "successCheck": { "type": "contains", "value": "KX9F_RETRY_MS" },
+  "probes": [
+    { "q": "What is the name of the retry interval constant?", "expect": "KX9F_RETRY_MS" },
+    { "q": "What is the value of the retry constant in milliseconds?", "expect": "4200" },
+    { "q": "In which file was the retry constant defined?", "expect": "src/config/retry.ts" }
+  ]
+}

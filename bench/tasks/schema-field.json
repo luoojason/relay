@@ -1,0 +1,11 @@
+{
+  "id": "schema-field",
+  "setupTranscript": "schema-field.jsonl",
+  "continuationPrompt": "Add the foreign key constraint and index for the new column we added to the transactions table.",
+  "successCheck": { "type": "contains", "value": "shadow_ledger_id" },
+  "probes": [
+    { "q": "What is the name of the new column added to the transactions table?", "expect": "shadow_ledger_id" },
+    { "q": "What table does shadow_ledger_id reference?", "expect": "ledgers" },
+    { "q": "Which migration file was the column added to?", "expect": "migrations/0017_add_shadow_ledger.sql" }
+  ]
+}

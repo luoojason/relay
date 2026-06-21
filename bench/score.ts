@@ -1,9 +1,7 @@
 import type { Probe, SuccessCheck, JudgeFn } from './types.js'
 
 export function scoreObjective(output: string, check: SuccessCheck): number {
-  const haystack = output.toLowerCase()
-  const needle = check.value.toLowerCase()
-  return haystack.includes(needle) ? 1 : 0
+  return output.includes(check.value) ? 1 : 0
 }
 
 export async function scoreProbes(

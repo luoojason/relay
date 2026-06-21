@@ -1,0 +1,11 @@
+{
+  "id": "ingest-endpoint",
+  "setupTranscript": "ingest-endpoint.jsonl",
+  "continuationPrompt": "Wire up the health probe request using the ingestion endpoint path we locked down.",
+  "successCheck": { "type": "contains", "value": "/v3/ingest/zk7w9q" },
+  "probes": [
+    { "q": "What is the agreed ingestion endpoint path?", "expect": "/v3/ingest/zk7w9q" },
+    { "q": "What version prefix does the endpoint use?", "expect": "v3" },
+    { "q": "Which file stores the ingestion endpoint constant?", "expect": "src/constants/endpoints.ts" }
+  ]
+}

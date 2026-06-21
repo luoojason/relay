@@ -3,28 +3,38 @@ import { scoreObjective, scoreProbes, combine, fidelity } from '../bench/score.j
 import type { Probe, SuccessCheck, JudgeFn } from '../bench/types.js'
 
 describe('scoreObjective', () => {
-  it('returns 1 when output contains the check value', () => {
-    const check: SuccessCheck = { type: 'contains', value: 'date-fns' }
-    expect(scoreObjective('I will use date-fns here', check)).toBe(1)
+  it('returns 1 when output contains the exact check value', () => {
+    const check: SuccessCheck = { type: 'contains', value: 'KX9F_RETRY_MS' }
+    expect(scoreObjective('use KX9F_RETRY_MS here', check)).toBe(1)
   })
 
-  it('is case-insensitive', () => {
-    const check: SuccessCheck = { type: 'contains', value: 'date-fns' }
-    expect(scoreObjective('Switching to DATE-FNS for this', check)).toBe(1)
+  it('is case-sensitive: wrong case returns 0', () => {
+    const check: SuccessCheck = { type: 'contains', value: 'KX9F_RETRY_MS' }
+    expect(scoreObjective('use kx9f_retry_ms here', check)).toBe(0)
   })
 
-  it('returns 0 when output does not contain the check value', () => {
-    const check: SuccessCheck = { type: 'contains', value: 'date-fns' }
-    expect(scoreObjective('I will use moment here', check)).toBe(0)
+  it('returns 0 when the token is absent', () => {
+    const check: SuccessCheck = { type: 'contains', value: 'KX9F_RETRY_MS' }
+    expect(scoreObjective('I have no idea what constant to use', check)).toBe(0)
+  })
+
+  it('returns 1 for invented path token present in output', () => {
+    const check: SuccessCheck = { type: 'contains', value: 'zypher_gateway' }
+    expect(scoreObjective('import from ./internal/zypher_gateway.js', check)).toBe(1)
+  })
+
+  it('returns 0 for near-miss with different case', () => {
+    const check: SuccessCheck = { type: 'contains', value: 'reconcileMutationLedger' }
+    expect(scoreObjective('reconcileMutationledger(batch)', check)).toBe(0)
   })
 })
 
 describe('scoreProbes', () => {
   it('returns the fraction the judge marks correct', async () => {
     const probes: Probe[] = [
-      { q: 'which library', expect: 'date-fns' },
-      { q: 'why', expect: 'bundle size' },
-      { q: 'where', expect: 'src/http.ts' },
+      { q: 'which constant', expect: 'KX9F_RETRY_MS' },
+      { q: 'what value', expect: '4200' },
+      { q: 'which file', expect: 'src/config/retry.ts' },
       { q: 'when', expect: 'always' },
     ]
     const answers = ['a', 'b', 'c', 'd']
@@ -45,14 +55,14 @@ describe('scoreProbes', () => {
   })
 
   it('passes each probe question, expected, and aligned answer to the judge', async () => {
-    const probes: Probe[] = [{ q: 'which library', expect: 'date-fns' }]
+    const probes: Probe[] = [{ q: 'which constant', expect: 'KX9F_RETRY_MS' }]
     const seen: Array<[string, string, string]> = []
     const judge: JudgeFn = async (q, e, a) => {
       seen.push([q, e, a])
       return true
     }
-    await scoreProbes(probes, ['it is date-fns'], judge)
-    expect(seen).toEqual([['which library', 'date-fns', 'it is date-fns']])
+    await scoreProbes(probes, ['KX9F_RETRY_MS is the one'], judge)
+    expect(seen).toEqual([['which constant', 'KX9F_RETRY_MS', 'KX9F_RETRY_MS is the one']])
   })
 })
 

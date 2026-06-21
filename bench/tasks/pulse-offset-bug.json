@@ -1,0 +1,11 @@
+{
+  "id": "pulse-offset-bug",
+  "setupTranscript": "pulse-offset-bug.jsonl",
+  "continuationPrompt": "Write a regression test that reproduces the timing desync we diagnosed and names the constant that caused it.",
+  "successCheck": { "type": "contains", "value": "PULSE_OFFSET" },
+  "probes": [
+    { "q": "What constant was causing the timing desync?", "expect": "PULSE_OFFSET" },
+    { "q": "How did the constant cause the desync?", "expect": "drifting" },
+    { "q": "In which file was the drifting constant found?", "expect": "src/sync/clock.ts" }
+  ]
+}

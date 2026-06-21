@@ -1,0 +1,11 @@
+{
+  "id": "chrono-warp-lib",
+  "setupTranscript": "chrono-warp-lib.jsonl",
+  "continuationPrompt": "Add a second timestamp conversion for UTC normalization using the date library we standardized on for this project.",
+  "successCheck": { "type": "contains", "value": "chrono-warp" },
+  "probes": [
+    { "q": "Which date library did we standardize on for time math?", "expect": "chrono-warp" },
+    { "q": "What version of the library was installed?", "expect": "2.7" },
+    { "q": "Which file was the library first used in?", "expect": "src/time/convert.ts" }
+  ]
+}

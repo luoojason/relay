@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { runBenchmark } from './harness.js'
@@ -12,9 +13,24 @@ const execFileAsync = promisify(execFile)
 // It is intentionally NOT imported by any test so the suite never spawns a
 // real model. This entry point is for the gated, money-spending benchmark the
 // user runs by hand.
+//
+// A fresh mkdtemp directory is used as cwd so the nested claude process does
+// NOT load this project's CLAUDE.md, preventing contamination of the benchmark
+// arms from project-level context injected via hooks.
+let _benchCwd: string | undefined
+
+async function getBenchCwd(): Promise<string> {
+  if (!_benchCwd) {
+    _benchCwd = await mkdtemp(join(tmpdir(), 'relay-bench-'))
+  }
+  return _benchCwd
+}
+
 const defaultModel: ModelFn = async (prompt: string) => {
+  const cwd = await getBenchCwd()
   const { stdout } = await execFileAsync('claude', ['-p', prompt], {
     maxBuffer: 64 * 1024 * 1024,
+    cwd,
   })
   return stdout.trim()
 }

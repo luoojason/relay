@@ -1,0 +1,11 @@
+{
+  "id": "config-flag",
+  "setupTranscript": "config-flag.jsonl",
+  "continuationPrompt": "Add the same backfill feature toggle to the staging environment config.",
+  "successCheck": { "type": "contains", "value": "enableQuadraticBackfill" },
+  "probes": [
+    { "q": "What is the name of the backfill feature flag?", "expect": "enableQuadraticBackfill" },
+    { "q": "Which config file was the flag first added to?", "expect": "config/production.ts" },
+    { "q": "Which file defines the TypeScript type for the backfill flag?", "expect": "src/types/config.ts" }
+  ]
+}

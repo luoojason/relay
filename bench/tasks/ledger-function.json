@@ -1,0 +1,11 @@
+{
+  "id": "ledger-function",
+  "setupTranscript": "ledger-function.jsonl",
+  "continuationPrompt": "Add a second pass that calls the mutation ledger reconciliation function we agreed on for error batches.",
+  "successCheck": { "type": "contains", "value": "reconcileMutationLedger" },
+  "probes": [
+    { "q": "What is the name of the ledger reconciliation function?", "expect": "reconcileMutationLedger" },
+    { "q": "What does the reconciliation function handle?", "expect": "mutation write errors" },
+    { "q": "In which file was the reconciliation function defined?", "expect": "src/ledger.ts" }
+  ]
+}
