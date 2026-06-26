@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process'
 import { readFile, readdir, mkdtemp } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { runBenchmark } from './harness.js'
-import type { BenchTask, ModelFn, JudgeFn } from './types.js'
+import type { HarnessDeps } from './harness.js'
+import type { BenchReport, BenchTask, ModelFn, JudgeFn } from './types.js'
 
 // defaultModel runs the user's `claude` CLI. NOT imported by any test (the
 // suite is model-free). This is the gated, money-spending run.
@@ -93,6 +95,32 @@ const defaultJudge: JudgeFn = async (question, expected, answer) => {
   return out.startsWith('Y')
 }
 
+// --- Offline dry-run: deterministic mock model + judge, zero API calls ---
+//
+// Mirrors the harness unit-test stub so the dry run exercises every code path
+// (task loading, all three arms, scoring, fidelity math) without spawning
+// `claude`. The model echoes its prompt back, so the ceiling and relay arms
+// carry the planted fact verbatim and pass; for the compact arm's summarize
+// prompt it returns a lossy summary that drops the fact, so compact fails.
+// That yields sensible, deterministic fidelity numbers (relay > compact).
+export const dryRunModel: ModelFn = async (prompt: string) => {
+  if (prompt.startsWith('Summarize this coding session')) {
+    return 'A generic engineering session happened. Some code was edited.'
+  }
+  return prompt
+}
+
+// Correct iff the answer contains the expected snippet (case-insensitive).
+export const dryRunJudge: JudgeFn = async (_question, expected, answer) =>
+  answer.toLowerCase().includes(expected.toLowerCase())
+
+export function isDryRun(
+  argv: readonly string[],
+  env: Record<string, string | undefined>
+): boolean {
+  return argv.includes('--dry-run') || env['RELAY_BENCH_DRY_RUN'] === '1'
+}
+
 async function loadTasks(tasksDir: string): Promise<BenchTask[]> {
   const entries = await readdir(tasksDir)
   const jsonFiles = entries.filter((f) => f.endsWith('.json')).sort()
@@ -104,25 +132,42 @@ async function loadTasks(tasksDir: string): Promise<BenchTask[]> {
   return tasks
 }
 
-async function main(): Promise<void> {
+export interface RunBenchOptions {
+  dryRun: boolean
+  reps: number
+}
+
+// Loads the bundled tasks and runs the full benchmark. In dry-run mode the
+// deterministic offline mocks are injected; otherwise the live `claude` CLI
+// model and judge are used. Returns the structured report so callers (and
+// tests) can inspect arms, scores, and fidelity without going through stdout.
+export async function runBench(opts: RunBenchOptions): Promise<BenchReport> {
   const here = dirname(fileURLToPath(import.meta.url))
   const tasksDir = join(here, 'tasks')
   const tasks = await loadTasks(tasksDir)
 
-  const reps = Number(process.env['RELAY_BENCH_REPS'] ?? '3')
-
   const readTranscript = (p: string): Promise<string> =>
     readFile(join(tasksDir, p), 'utf8')
 
-  const report = await runBenchmark(tasks, reps, {
-    model: defaultModel,
-    judge: defaultJudge,
-    readTranscript,
-  })
+  const deps: HarnessDeps = opts.dryRun
+    ? { model: dryRunModel, judge: dryRunJudge, readTranscript }
+    : { model: defaultModel, judge: defaultJudge, readTranscript }
+
+  return runBenchmark(tasks, opts.reps, deps)
+}
+
+async function main(): Promise<void> {
+  const dryRun = isDryRun(process.argv, process.env)
+  const reps = Number(process.env['RELAY_BENCH_REPS'] ?? (dryRun ? '1' : '3'))
+
+  const report = await runBench({ dryRun, reps })
 
   const s = report.summary
   const pct = (n: number): string => (n * 100).toFixed(1) + '%'
-  console.log('relay continuation benchmark')
+  console.log(
+    'relay continuation benchmark' +
+      (dryRun ? ' (dry run: deterministic mock, no API calls)' : '')
+  )
   console.log('tasks: ' + report.tasks.length + '  reps: ' + reps)
   console.log('ceiling (full context): ' + pct(s.ceiling))
   console.log('compact (lossy summary): ' + pct(s.compact))
@@ -131,7 +176,22 @@ async function main(): Promise<void> {
   console.log('compact fidelity vs ceiling: ' + pct(s.compactFidelity))
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exitCode = 1
-})
+// Only run when invoked directly (e.g. `tsx bench/run.ts`), not when imported
+// by a test. realpath both sides so macOS /tmp -> /private/tmp and other
+// symlinks do not defeat the comparison.
+function isEntrypoint(): boolean {
+  const entry = process.argv[1]
+  if (!entry) return false
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isEntrypoint()) {
+  main().catch((err) => {
+    console.error(err)
+    process.exitCode = 1
+  })
+}
