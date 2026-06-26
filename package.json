@@ -15,11 +15,13 @@
     "prepare": "npm run build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench": "tsx bench/run.ts"
   },
   "devDependencies": {
     "@types/node": "^22",
     "tsup": "^8",
+    "tsx": "^4",
     "typescript": "^5.7",
     "vitest": "^2"
   }
