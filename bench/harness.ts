@@ -26,16 +26,17 @@ export async function runArm(
   const jsonl = await deps.readTranscript(task.setupTranscript)
   const context = await buildArmContext(arm, jsonl, deps.model)
 
-  const continuation = await deps.model(
-    context + '\n\n' + task.continuationPrompt
-  )
+  // The continuation and the probe answers all depend only on `context`, so
+  // they are independent and can run concurrently. Promise.all preserves order,
+  // so answers[i] still lines up with probes[i] in scoreProbes. The model's own
+  // concurrency cap bounds how many of these actually run at once.
+  const [continuation, answers] = await Promise.all([
+    deps.model(context + '\n\n' + task.continuationPrompt),
+    Promise.all(
+      task.probes.map((probe) => deps.model(context + '\n\nQuestion: ' + probe.q))
+    ),
+  ])
   const objective = scoreObjective(continuation, task.successCheck)
-
-  const answers: string[] = []
-  for (const probe of task.probes) {
-    const answer = await deps.model(context + '\n\nQuestion: ' + probe.q)
-    answers.push(answer)
-  }
   const probe = await scoreProbes(task.probes, answers, deps.judge)
 
   return { arm, objective, probe, combined: combine(objective, probe) }
@@ -51,24 +52,27 @@ export async function runBenchmark(
   reps: number,
   deps: HarnessDeps
 ): Promise<BenchReport> {
-  const taskReports: TaskReport[] = []
-
-  for (const task of tasks) {
-    const arms: ArmResult[] = []
-    for (const arm of ARMS) {
-      const repResults: ArmResult[] = []
-      for (let r = 0; r < reps; r++) {
-        repResults.push(await runArm(task, arm, deps))
-      }
-      arms.push({
-        arm,
-        objective: mean(repResults.map((x) => x.objective)),
-        probe: mean(repResults.map((x) => x.probe)),
-        combined: mean(repResults.map((x) => x.combined)),
-      })
-    }
-    taskReports.push({ id: task.id, arms })
-  }
+  // Every (task, arm, rep) run is independent, so fan them all out and let the
+  // model's concurrency cap throttle the actual parallelism. Aggregation is
+  // order-independent (means), so results match the sequential version exactly.
+  const taskReports: TaskReport[] = await Promise.all(
+    tasks.map(async (task): Promise<TaskReport> => {
+      const arms = await Promise.all(
+        ARMS.map(async (arm): Promise<ArmResult> => {
+          const repResults = await Promise.all(
+            Array.from({ length: reps }, () => runArm(task, arm, deps))
+          )
+          return {
+            arm,
+            objective: mean(repResults.map((x) => x.objective)),
+            probe: mean(repResults.map((x) => x.probe)),
+            combined: mean(repResults.map((x) => x.combined)),
+          }
+        })
+      )
+      return { id: task.id, arms }
+    })
+  )
 
   const armMean = (arm: Arm): number =>
     mean(

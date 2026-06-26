@@ -145,6 +145,34 @@ describe('runBenchmark', () => {
     expect(s.relayFidelity).toBeGreaterThan(s.compactFidelity)
   })
 
+  it('issues model calls concurrently rather than strictly serially', async () => {
+    const tasks = await Promise.all(ALL_TASK_IDS.map(loadTask))
+    let active = 0
+    let maxActive = 0
+    const model: ModelFn = async (prompt) => {
+      active++
+      maxActive = Math.max(maxActive, active)
+      await new Promise((r) => setTimeout(r, 0)) // yield so overlapping calls can stack
+      active--
+      if (prompt.startsWith('Summarize this coding session')) {
+        return 'A generic engineering session happened.'
+      }
+      return prompt
+    }
+    const judge: JudgeFn = async (_q, expected, answer) =>
+      answer.toLowerCase().includes(expected.toLowerCase())
+
+    const report = await runBenchmark(tasks, 1, {
+      model,
+      judge,
+      readTranscript: readTaskTranscript,
+    })
+
+    // A strictly sequential harness never has more than one call in flight.
+    expect(maxActive).toBeGreaterThan(1)
+    expect(report.tasks.length).toBe(8)
+  })
+
   it('averages over reps and tolerates ceiling=0', async () => {
     const tasks = await Promise.all(ALL_TASK_IDS.map(loadTask))
     const model: ModelFn = async () => 'nothing useful here'
