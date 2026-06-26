@@ -48,13 +48,25 @@ relay includes a benchmark (`bench/`) that measures how much of full-context per
 
 The benchmark poses tasks (bug root cause, library choice, constraint recall) that require specific knowledge from the session. Each arm's answers are scored for recall of key facts.
 
-To run (requires the `claude` CLI and an active Claude Code session):
+### Offline smoke run (free)
+
+To validate the whole pipeline (task loading, all three arms, scoring, and the fidelity math) end to end with zero API calls and zero cost, run the deterministic dry run:
 
 ```
-node bench/run.js
+npm run bench -- --dry-run
 ```
 
-This is a gated job that makes real model calls. The fidelity improvement relay provides depends on your session content, model, and context length -- you must measure it on your own setup. Do not rely on any number stated elsewhere.
+(or set `RELAY_BENCH_DRY_RUN=1`). It injects a deterministic mock model and judge instead of spawning `claude`, so it makes no model calls. Use it to confirm the harness works before paying for a real run; the numbers are fixed and not a measurement of relay's quality.
+
+### Real run (gated, paid)
+
+The real benchmark requires the `claude` CLI and an active, authenticated Claude Code session, and it makes real model calls:
+
+```
+npm run bench
+```
+
+This is a gated job that spends money. The fidelity improvement relay provides depends on your session content, model, and context length -- you must measure it on your own setup. Do not rely on any number stated elsewhere.
 
 ## Limitations
 
