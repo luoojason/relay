@@ -9,13 +9,23 @@ const CAP_CONSTRAINTS = 20
 
 /**
  * Pattern that matches explicit user constraint / preference keywords.
- * Covers the standard imperatives (always/never/must/don't/do not/prefer)
+ * Covers the standard imperatives (always/never/must/don’t/do not/prefer)
  * plus common alternatives (avoid, ensure, make sure, should not, shall not, require).
- * The apostrophe character class handles both ASCII (') and the Unicode
+ * The apostrophe character class handles both ASCII (‘) and the Unicode
  * right single quotation mark (U+2019) used by smart-quote keyboards.
  */
 const CONSTRAINT_PATTERN =
-  /\b(always|never|don['’]t|do not|prefer|must|avoid|ensure|make sure|should not|shall not|require)\b/i
+  /\b(always|never|don[‘’]t|do not|prefer|must|avoid|ensure|make sure|should not|shall not|require)\b/i
+
+/**
+ * Pattern that matches the start of an actionable / imperative user message.
+ * A nextStep candidate must begin with (optional now/please prefix +) a common
+ * action verb. This filters out acknowledgements and chatter such as
+ * "ok thanks, looks good" or "sounds great, moving on" that happen to cross
+ * the word-count threshold but are not actual directives.
+ */
+const NEXT_STEP_DIRECTIVE_PATTERN =
+  /^\s*(now\s+|please\s+)*(add|fix|update|change|remove|delete|refactor|implement|create|write|build|run|check|test|deploy|configure|install|make|use|enable|disable|generate|define|extract|replace|convert|handle|validate|clean|reset|push|pull|fetch|commit|start|stop|debug|format|document|move|rename|find|get|set)\b/i
 
 function emptyFacts(): Facts {
   return {
@@ -165,6 +175,10 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
     } else if (ev.kind === 'user') {
       const text = ev.text ?? ''
 
+      // Track whether goal existed before processing this message so we can
+      // detect when this message is the one that establishes it.
+      const goalAlreadySet = !!facts.goal
+
       // Extract the session goal from the first substantial user message.
       // A message with >=15 words is treated as a real task statement;
       // shorter messages are greetings or clarifications and are skipped.
@@ -177,18 +191,26 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
         }
       }
 
-      // Track the most recent substantial user directive (>=10 words).
-      // Unlike goal, nextStep is always updated so the brief reflects the
-      // latest task intent as the session progresses.
+      // True only for the single message that established facts.goal.
+      const thisMessageSetGoal = !goalAlreadySet && !!facts.goal
+
+      // Track the most recent substantial user directive.
+      // A message qualifies as a nextStep if it has >=6 words AND starts with
+      // (or is prefixed by now/please +) a recognised action verb. This guards
+      // against short acknowledgements and chatter (e.g. "ok thanks, looks good")
+      // while still capturing compact imperatives like "Now add a rate-limit guard".
       const allWords = text.trim().split(/\s+/)
-      if (allWords.length >= 10) {
+      if (allWords.length >= 6 && NEXT_STEP_DIRECTIVE_PATTERN.test(text.trim())) {
         facts.nextStep = redactSecrets(text.trim().slice(0, 300))
       }
 
       // Extract explicit hard constraints the user stated.
       // Deduplicates by case-insensitive exact match to avoid accumulating
       // the same constraint from repeated user messages.
-      if (CONSTRAINT_PATTERN.test(text)) {
+      // The goal-setting message is skipped: it is a task statement, not a
+      // standing rule, and keyword overlap (e.g. "make sure") would produce
+      // false constraints.
+      if (!thisMessageSetGoal && CONSTRAINT_PATTERN.test(text)) {
         const sentences = text.split(/(?<=[.!?])\s+|(?<=\n)/)
         for (const sentence of sentences) {
           if (CONSTRAINT_PATTERN.test(sentence)) {

@@ -4,6 +4,43 @@ All notable changes to relay are documented here.
 
 ## [Unreleased] — relay/dig branch (continued)
 
+### Fixed — precision fixes (3 bugs)
+
+- **CONSTRAINT-FROM-GOAL FALSE POSITIVE** (`src/extract.ts`): Constraint extraction
+  was firing on the same user message that established the session goal, producing
+  spurious constraints from task-statement phrasing such as "make sure all CI checks
+  pass". Fix: the message that sets `facts.goal` (first message with >=15 words) is
+  now skipped for constraint extraction entirely. Standalone constraint messages
+  (`Always use TypeScript`, `Never use @ts-ignore`) that arrive after the goal is set
+  are unaffected. Tests: goal message with "make sure" produces zero constraints;
+  standalone constraints after goal are still captured (two regression guards).
+
+- **SHOW TEXT-RENDERER ERROR DETAIL** (`src/show.ts`): `renderText()` rendered failed
+  commands as `cmd [kind] FAILED` without the captured error text, while JSON mode and
+  the assembled brief both included it. Fix: when a failed command has an `error` field,
+  the text renderer now appends `FAILED: <first line, capped at 120 chars>`. Commands
+  without error text still show plain `FAILED`. `ShowResult.recentCommands` type updated
+  to expose `error?: string`. Test: error detail (e.g. `TS2304`) appears in text render.
+
+- **NEXTSTEP THRESHOLD GUARD** (`src/extract.ts`): `nextStep` was updating on any user
+  message with >=10 words, which could capture chatter. Fix: threshold lowered to 6
+  words AND the message must match `NEXT_STEP_DIRECTIVE_PATTERN` — it must start with
+  (optional `now`/`please` prefix +) a recognised action verb. This lets short imperatives
+  like "Now add a refresh-token expiry check to validate()" (8 words) qualify while
+  filtering acknowledgements. Tests: 4-word ack "ok thanks, looks good" is never captured;
+  8-word directive "Now add a refresh-token expiry check to validate()" is captured.
+
+### Tests
+
+| Suite | Before | After |
+|---|---|---|
+| extract.test.ts | 39 | 42 |
+| extract-quality.test.ts | 40 | 42 |
+| show.test.ts | 27 | 28 |
+| **Total** | **263** | **269** |
+
+---
+
 ### Changed — extraction quality pass (5 improvements)
 
 - **FAILED COMMANDS WITH ERRORS** (`src/extract.ts`, `src/types.ts`, `src/assemble.ts`):

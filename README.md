@@ -33,7 +33,7 @@ The output includes:
 | Journal | All entries written to `.relay/journal.md` |
 | Constraints | User-stated constraints relay captured (always/never/must/prefer) |
 | Recent errors | Last 5 tool errors from the transcript |
-| Recent commands | Last 8 bash commands with their kind and failure status |
+| Recent commands | Last 8 bash commands with their kind and failure status; failed commands include the first line of captured error output |
 | Brief size | Char count and estimated token count of the assembled brief |
 
 If `.relay/` does not exist yet, `relay show` prints a clear message and exits 0 — it never errors on a fresh project.

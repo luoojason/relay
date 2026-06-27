@@ -10,7 +10,7 @@ export interface ShowResult {
   goal: string | null
   fileTouchCount: number
   filesWithChanges: Array<{ path: string; touchCount: number; changeCount: number }>
-  recentCommands: Array<{ cmd: string; kind: string; failed: boolean }>
+  recentCommands: Array<{ cmd: string; kind: string; failed: boolean; error?: string }>
   recentErrors: string[]
   constraints: string[]
   journalEntries: string[]
@@ -145,7 +145,18 @@ function renderText(r: ShowResult): string {
   lines.push(`Recent commands (last ${cmdCount}):`)
   if (cmdCount) {
     for (const c of r.recentCommands) {
-      lines.push(`  ${c.cmd}  [${c.kind}]${c.failed ? ' FAILED' : ''}`)
+      let failedSuffix = ''
+      if (c.failed) {
+        if (c.error) {
+          // Show first line of the error, capped at 120 chars
+          const firstLine = c.error.split('\n')[0] ?? c.error
+          const detail = firstLine.length > 120 ? firstLine.slice(0, 120) + '...' : firstLine
+          failedSuffix = ` FAILED: ${detail}`
+        } else {
+          failedSuffix = ' FAILED'
+        }
+      }
+      lines.push(`  ${c.cmd}  [${c.kind}]${failedSuffix}`)
     }
   } else {
     lines.push('  (none)')

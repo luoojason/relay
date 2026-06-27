@@ -252,3 +252,22 @@ describe('dispatch show / doctor', () => {
     expect(output).toContain('No relay state yet')
   })
 })
+
+// ---------------------------------------------------------------------------
+// Text render: failed command error detail
+// ---------------------------------------------------------------------------
+
+describe('runShow — text format: failed command error detail', () => {
+  it('shows error detail in text render for a failed command with error text', async () => {
+    const factsWithError: Facts = {
+      ...SAMPLE_FACTS,
+      commands: [
+        { cmd: 'npm test', kind: 'test', failed: false },
+        { cmd: 'tsc --noEmit', kind: 'build', failed: true, error: 'src/foo.ts(2,1): error TS2304: Cannot find name "bar"' },
+      ],
+    }
+    await seedRelay(tmpDir, { facts: factsWithError, journal: SAMPLE_JOURNAL, brief: SAMPLE_BRIEF })
+    const output = await runShow(tmpDir)
+    expect(output).toContain('TS2304')
+  })
+})

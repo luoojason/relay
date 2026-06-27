@@ -350,6 +350,19 @@ describe('Improvement 3 — nextStep: tracks most recent substantial user direct
     expect(brief).not.toContain('Latest directive')
   })
 
+  it('short acknowledgement "ok thanks, looks good" does NOT become nextStep', () => {
+    const facts = extractFacts([userText('ok thanks, looks good')])
+    expect(facts.nextStep).toBeUndefined()
+  })
+
+  it('short directive "Now add a refresh-token expiry check to validate()" DOES become nextStep', () => {
+    // 8 words — below old 10-word threshold but is a clear imperative directive
+    const directive = 'Now add a refresh-token expiry check to validate()'
+    const facts = extractFacts([userText(directive)])
+    expect(facts.nextStep).toBeDefined()
+    expect(facts.nextStep).toContain('refresh-token')
+  })
+
   it('brief shows nextStep as the goal body when no goal was set', () => {
     // Session started with short messages so goal was never triggered; nextStep
     // should still surface in the Goal section.

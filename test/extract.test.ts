@@ -270,6 +270,28 @@ describe('extractFacts - constraints', () => {
   })
 })
 
+describe('extractFacts - constraint suppression on goal-setting message', () => {
+  it('goal-setting message containing "make sure" does NOT produce a constraint', () => {
+    // 16 words => triggers goal extraction (>=15); the same message must NOT also become a constraint
+    const goalMsg = 'Fix the failing tests and make sure all CI checks pass before merging the pull request'
+    const facts = extractFacts([userText(goalMsg)])
+    expect(facts.goal).toBeDefined()
+    expect(facts.constraints).toHaveLength(0)
+  })
+
+  it('standalone "Always use TypeScript" message after goal DOES produce a constraint', () => {
+    const goalMsg = 'Fix the failing tests and make sure all CI checks pass before merging the pull request'
+    const facts = extractFacts([userText(goalMsg), userText('Always use TypeScript')])
+    expect(facts.constraints.some(c => c.includes('Always use TypeScript'))).toBe(true)
+  })
+
+  it('standalone "Never use @ts-ignore" message after goal DOES produce a constraint', () => {
+    const goalMsg = 'Fix the failing tests and make sure all CI checks pass before merging the pull request'
+    const facts = extractFacts([userText(goalMsg), userText('Never use @ts-ignore')])
+    expect(facts.constraints.some(c => c.toLowerCase().includes('never use'))).toBe(true)
+  })
+})
+
 describe('extractFacts - turnCount', () => {
   it('increments turnCount for assistant events', () => {
     const events: TranscriptEvent[] = [
