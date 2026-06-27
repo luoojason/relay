@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
 import { runStop, runPreCompact, runSessionStart, runHandoff } from './hooks.js'
+import { runShow } from './show.js'
 import type { HookInput } from './hooks.js'
 
 export type { HookInput }
@@ -30,12 +32,44 @@ export async function dispatch(cmd: string, input: HookInput): Promise<string> {
     case 'handoff':
       await runHandoff(input)
       return ''
+    case 'show':
+    case 'doctor':
+      return runShow(input.cwd)
     default:
       return ''
   }
 }
 
 async function main(): Promise<void> {
+  const cmd = process.argv[2] ?? ''
+
+  // show / doctor are offline inspector commands that do not consume stdin.
+  // Parse their args directly from argv and exit without the hook pipeline.
+  if (cmd === 'show' || cmd === 'doctor') {
+    const argv = process.argv.slice(3)
+
+    // Optional positional path arg (first arg that does not start with --)
+    const pathArg = argv.find(a => !a.startsWith('--'))
+    const dir = pathArg ? resolve(pathArg) : process.cwd()
+
+    // --format text|json
+    const fmtIdx = argv.indexOf('--format')
+    const fmtRaw = fmtIdx !== -1 ? argv[fmtIdx + 1] : undefined
+    const format: 'text' | 'json' = fmtRaw === 'json' ? 'json' : 'text'
+
+    let output = ''
+    try {
+      output = await runShow(dir, { format })
+    } catch (err) {
+      console.error('[relay] show error:', err)
+    }
+
+    if (output) {
+      process.stdout.write(output + '\n')
+    }
+    process.exit(0)
+  }
+
   const raw = await readStdin()
   let parsed: Record<string, unknown> = {}
   try {
@@ -50,8 +84,6 @@ async function main(): Promise<void> {
     source: typeof parsed['source'] === 'string' ? parsed['source'] : undefined,
     trigger: typeof parsed['trigger'] === 'string' ? parsed['trigger'] : undefined,
   }
-
-  const cmd = process.argv[2] ?? ''
 
   let output = ''
   try {
