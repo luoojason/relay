@@ -47,8 +47,6 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
         todos: [...prev.todos],
         constraints: [...prev.constraints],
         turnCount: prev.turnCount,
-        branch: prev.branch,
-        cwd: prev.cwd,
         goal: prev.goal,
       }
     : emptyFacts()

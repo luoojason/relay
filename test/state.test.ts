@@ -38,8 +38,6 @@ describe('readJson / writeJson', () => {
       commands: [{ cmd: 'npm test', kind: 'test', failed: false }],
       errors: [],
       todos: [{ content: 'finish it', status: 'pending' }],
-      branch: 'main',
-      cwd: '/tmp/proj',
       constraints: ['always use tabs'],
       turnCount: 3,
     }

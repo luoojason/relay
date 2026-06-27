@@ -40,8 +40,6 @@ export interface Facts {
   commands: CommandRecord[]
   errors: string[]
   todos: Todo[]
-  branch?: string
-  cwd?: string
   constraints: string[]
   turnCount: number
   /** Session goal extracted from the first substantial user message (>=15 words). */
