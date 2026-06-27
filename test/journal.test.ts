@@ -58,4 +58,19 @@ describe('appendJournal', () => {
     const text = await readJournal(tmpDir)
     expect(text).toContain('auto-create dir test')
   })
+
+  it('concurrent appends do not lose entries (TOCTOU regression)', async () => {
+    // With the old read-modify-write pattern, concurrent appends would race:
+    // all callers read the same empty state, and the last write wins, silently
+    // dropping the others. appendFile (O_APPEND) makes each write atomic.
+    await Promise.all([
+      appendJournal(tmpDir, 'concurrent A'),
+      appendJournal(tmpDir, 'concurrent B'),
+      appendJournal(tmpDir, 'concurrent C'),
+    ])
+    const text = await readJournal(tmpDir)
+    expect(text).toContain('concurrent A')
+    expect(text).toContain('concurrent B')
+    expect(text).toContain('concurrent C')
+  })
 })

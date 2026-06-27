@@ -1,4 +1,6 @@
-import { relayPaths, readText, writeText } from './state.js'
+import { appendFile, mkdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { relayPaths, readText } from './state.js'
 
 export async function readJournal(cwd: string): Promise<string> {
   const { journal } = relayPaths(cwd)
@@ -6,6 +8,11 @@ export async function readJournal(cwd: string): Promise<string> {
 }
 
 export async function appendJournal(cwd: string, line: string): Promise<void> {
+  // Read current content to check for consecutive dedup (best-effort; a tiny
+  // window exists where two concurrent callers both pass the dedup check for
+  // an identical line, but that is far less harmful than the old
+  // read-modify-write that silently dropped one of two concurrent distinct
+  // entries when the last writer's full overwrite stomped the first writer's).
   const existing = await readJournal(cwd)
 
   // Find last non-empty line to check for deduplication
@@ -25,5 +32,11 @@ export async function appendJournal(cwd: string, line: string): Promise<void> {
   }
 
   const { journal } = relayPaths(cwd)
-  await writeText(journal, existing + formatted + '\n')
+  // Ensure the .relay directory exists before appending.
+  await mkdir(dirname(journal), { recursive: true })
+  // appendFile uses O_APPEND internally, making each write atomic at the OS
+  // level. Two concurrent hook processes (e.g. Stop firing while PreCompact
+  // is mid-write) each atomically append their own line; neither overwrites
+  // the other's entry.
+  await appendFile(journal, formatted + '\n', 'utf8')
 }
