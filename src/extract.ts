@@ -49,6 +49,7 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
         turnCount: prev.turnCount,
         branch: prev.branch,
         cwd: prev.cwd,
+        goal: prev.goal,
       }
     : emptyFacts()
 
@@ -129,6 +130,19 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
       }
     } else if (ev.kind === 'user') {
       const text = ev.text ?? ''
+
+      // Extract the session goal from the first substantial user message.
+      // A message with >=15 words is treated as a real task statement;
+      // shorter messages are greetings or clarifications and are skipped.
+      // The goal is never overwritten once set so that the opening task
+      // statement is not replaced by later instructions.
+      if (!facts.goal) {
+        const words = text.trim().split(/\s+/)
+        if (words.length >= 15) {
+          facts.goal = redactSecrets(text.trim().slice(0, 300))
+        }
+      }
+
       if (/\b(always|never|don't|do not|prefer|must)\b/i.test(text)) {
         // Push each matching sentence
         const sentences = text.split(/(?<=[.!?])\s+|(?<=\n)/)

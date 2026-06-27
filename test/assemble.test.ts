@@ -86,6 +86,29 @@ describe('assembleBrief', () => {
     expect(brief).toContain('relay plugin')
   })
 
+  it('uses facts.goal in the Goal section when set', () => {
+    const facts = emptyFacts()
+    facts.goal = 'Build an authentication service with JWT support and OAuth2 integration.'
+    const brief = assembleBrief(facts, '', '')
+    const goalIdx = brief.indexOf('## Goal')
+    const after = brief.slice(goalIdx, goalIdx + 200)
+    expect(after).toContain('authentication service')
+    expect(after).not.toContain('_not yet defined_')
+  })
+
+  it('falls back to _not yet defined_ when neither goal nor lastSummary is set', () => {
+    const brief = assembleBrief(emptyFacts(), '', '')
+    expect(brief).toContain('_not yet defined_')
+  })
+
+  it('prefers facts.goal over lastSummary when both are present', () => {
+    const facts = emptyFacts()
+    facts.goal = 'Extracted from transcript: the real task description here for testing.'
+    const brief = assembleBrief(facts, '', 'Summary goal that should be superseded by facts.goal.')
+    expect(brief).toContain('Extracted from transcript')
+    // lastSummary first line is the goal only when facts.goal is absent
+  })
+
   it('truncates to budget and appends truncation marker', () => {
     const facts = emptyFacts()
     // Add many files to push us over budget

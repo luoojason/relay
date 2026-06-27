@@ -289,6 +289,41 @@ describe('extractFacts - turnCount', () => {
   })
 })
 
+describe('extractFacts - goal extraction', () => {
+  it('sets goal from first user message with >=15 words', () => {
+    const longTask = 'Please refactor the authentication module to use JWT tokens instead of session cookies for stateless operation.'
+    const facts = extractFacts([userText(longTask)])
+    expect(facts.goal).toBe(longTask)
+  })
+
+  it('does not set goal from short messages (<15 words)', () => {
+    const facts = extractFacts([userText('Hello, fix the bug.')])
+    expect(facts.goal).toBeUndefined()
+  })
+
+  it('does not overwrite goal once set (first substantial message wins)', () => {
+    const firstTask = 'Build a REST API for the user management module with CRUD endpoints and JWT authentication.'
+    const secondTask = 'Now refactor the tests to use the new mock library instead of the old one please thank you.'
+    const facts = extractFacts([userText(firstTask), userText(secondTask)])
+    expect(facts.goal).toBe(firstTask)
+  })
+
+  it('carries forward existing goal when accumulating', () => {
+    const prev = extractFacts([userText('Implement a full-stack blog platform with Next.js React and PostgreSQL database with authentication.')])
+    const next = extractFacts([userText('Also add search functionality to the blog platform so users can find posts easily.')], prev)
+    expect(next.goal).toBe(prev.goal)
+  })
+
+  it('redacts secrets in the extracted goal', () => {
+    // 20 words — above threshold; the sk-ant key embedded in it must be masked.
+    const taskWithSecret = 'Connect to the production database cluster using the API key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA to initialise the admin service client.'
+    const facts = extractFacts([userText(taskWithSecret)])
+    expect(facts.goal).toBeDefined()
+    expect(facts.goal).not.toContain('sk-ant-api03')
+    expect(facts.goal).toContain('[REDACTED]')
+  })
+})
+
 describe('extractFacts - accumulation', () => {
   it('accumulates into existing facts when prev is provided', () => {
     const prev = extractFacts([toolUse('Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' })])

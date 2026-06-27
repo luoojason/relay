@@ -31,9 +31,10 @@ export function assembleBrief(
 ): string {
   const budget = opts?.tokenBudget ?? 3000
 
-  // Extract goal from lastSummary (first sentence or whole thing)
+  // Extract goal from facts (preferred, extracted from first long user turn)
+  // or fall back to the first line of lastSummary for backward compat.
   const summaryLines = lastSummary.trim().split('\n').filter(l => l.trim())
-  const goalText = summaryLines[0] ?? ''
+  const goalText = facts.goal ?? summaryLines[0] ?? ''
 
   // Journal lines for Decisions
   const journalLines = journal
