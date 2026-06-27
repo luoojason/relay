@@ -35,6 +35,19 @@ function blocksFromContent(content: unknown): RawBlock[] {
 function stringifyContent(content: unknown): string {
   if (typeof content === 'string') return content
   if (content == null) return ''
+  // tool_result content is sometimes an array of typed blocks from the Claude API.
+  // Extract text blocks rather than JSON.stringify-ing the whole structure so the
+  // captured error/output text is human-readable in the brief.
+  if (Array.isArray(content)) {
+    return (content as unknown[])
+      .map((block) => {
+        if (typeof block === 'string') return block
+        const b = block as Record<string, unknown>
+        return typeof b['text'] === 'string' ? b['text'] : ''
+      })
+      .filter(Boolean)
+      .join('\n')
+  }
   return JSON.stringify(content)
 }
 
@@ -48,6 +61,12 @@ function parseRecord(raw: RawRecord): TranscriptEvent[] {
   const events: TranscriptEvent[] = []
 
   for (const block of blocks) {
+    if (block.type === 'thinking') {
+      // Skip internal model reasoning blocks; they are not user-visible events
+      // and must not be treated as assistant text (which would inflate turnCount).
+      continue
+    }
+
     if (block.type === 'tool_use') {
       events.push({
         kind: 'tool_use',

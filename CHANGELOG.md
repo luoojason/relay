@@ -4,6 +4,68 @@ All notable changes to relay are documented here.
 
 ## [Unreleased] — relay/dig branch (continued)
 
+### Changed — extraction quality pass (5 improvements)
+
+- **FAILED COMMANDS WITH ERRORS** (`src/extract.ts`, `src/types.ts`, `src/assemble.ts`):
+  When a Bash command fails, relay now captures the error output from the correlated
+  `tool_result` and attaches it to the `CommandRecord` as `error?: string`. The brief
+  renders failed commands as `` `cmd` [kind] FAILED: <error snippet> `` instead of a bare
+  `FAILED` marker. ID-based correlation is used first (correct for parallel commands);
+  adjacency fallback handles older transcripts without block IDs. Error text is truncated
+  to 200 chars and redacted before storage. Tests: id correlation, adjacency fallback,
+  parallel mis-attribution prevention, success leaves error absent, error shows in brief.
+
+- **USER CONSTRAINTS / PREFERENCES** (`src/extract.ts`):
+  Extended the constraint-detection regex from 6 to 12 keywords:
+  `always | never | don't (ASCII + Unicode U+2019) | do not | prefer | must | avoid |
+  ensure | make sure | should not | shall not | require`. Added case-insensitive
+  deduplication: a constraint already present in `facts.constraints` (same text, case-fold)
+  is not added again, so repeated user reminders do not inflate the list. Tests: each new
+  keyword, Unicode smart-apostrophe, dedup within a single pass, dedup across
+  accumulation, two distinct constraints with the same keyword both captured, two
+  negative fixtures (plain descriptive text; generic instruction without any keyword).
+
+- **GOAL / NEXT-STEP** (`src/extract.ts`, `src/types.ts`, `src/assemble.ts`):
+  Added `nextStep?: string` to `Facts`. It captures the most recent user message with
+  ≥10 words and is updated on every new qualifying message (unlike `goal`, which is
+  frozen at first set). In `assembleBrief`, when `nextStep` differs from `goal`, it is
+  rendered as `**Latest directive:** <text>` inside the Goal section so the next session
+  sees both the original task and the current working intent. When `goal` was never set
+  (session started with short messages), `nextStep` fills the Goal slot. Tests: initial
+  set, update on later message, goal stays frozen, carry-forward in prev accumulation,
+  nextStep updated across accumulation, brief annotation shown/hidden, fallback to
+  nextStep when goal absent.
+
+- **FILE + CHANGE FIDELITY** (`src/assemble.ts`):
+  Added `deduplicateChangesByFile(changes)` (exported). The brief's "Recent changes"
+  section runs changes through this function before the per-section cap, so when a file
+  is edited many times only its most recent change is shown. Last-occurrence order is
+  preserved (each file appears at its most-recent edit position). Tests: single-file
+  multiple edits keeps only latest, distinct files preserved, correct recency ordering,
+  three edits reduces to one in brief, over-dedup prevented.
+
+- **ROBUSTNESS** (`src/transcript.ts`, `src/extract.ts`):
+  - `thinking` blocks (`type: 'thinking'`) are now skipped in `parseRecord`; they no
+    longer emit empty assistant events or inflate `turnCount`.
+  - `tool_result` content that is an array of typed blocks (as returned by some Claude
+    API paths) is text-extracted (joining `text`-typed blocks) rather than JSON-serialised.
+  - `tool_result` events with an undefined or empty `result` field no longer push empty
+    strings into `facts.errors`; only non-empty error text is recorded.
+  - Unknown block types fall through without crashing.
+  Tests: thinking skipped (no empty events), `turnCount` not inflated by thinking, array
+  content extracted, `isError` preserved with array content, missing input fields no
+  crash, undefined result no crash, unknown block type no crash, parallel tool_use blocks
+  all parsed.
+
+### Tests
+
+| Suite | Before | After |
+|---|---|---|
+| extract-quality.test.ts | 0 | 40 |
+| **Total** | **223** | **263** |
+
+---
+
 ### Fixed — bench harness validity + robustness (4 bugs)
 
 - **FAIRNESS — bench/arms.ts: relay arm now derives journal from transcript**

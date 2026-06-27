@@ -98,6 +98,24 @@ npm run bench
 
 This is a gated job that spends money. The fidelity improvement relay provides depends on your session content, model, and context length -- you must measure it on your own setup. Do not rely on any number stated elsewhere.
 
+## Extraction guarantees
+
+relay extracts facts deterministically from the transcript without making any model calls. Each category of fact has specific guarantees:
+
+| Category | Guarantee |
+|---|---|
+| **Files** | Every path passed to Edit, Write, or Read is recorded with the operations performed. Deduplicated by path; multiple ops on the same file are merged into one entry. Capped at 50 most-recent files. |
+| **Changes** | Every Edit (anchor + replacement) and Write (new content) is recorded verbatim, redacted. In the handoff brief, the most recent change per file is shown (older edits to the same file are deduplicated), so the brief reflects current state rather than full history. |
+| **Failed commands with errors** | When a Bash command fails (non-zero exit), the error output from the correlated tool_result is captured and attached to the CommandRecord. In the brief, a failed command reads `` `cmd` [kind] FAILED: <error snippet> `` so the next session sees exactly what broke. Correlation uses tool_use/tool_result IDs for accuracy with parallel calls; falls back to adjacency for older transcripts. |
+| **User constraints** | Sentences containing explicit constraint language are extracted verbatim. Recognised keywords: `always`, `never`, `don't` / `don't` (ASCII + Unicode apostrophe), `do not`, `prefer`, `must`, `avoid`, `ensure`, `make sure`, `should not`, `shall not`, `require`. Constraints are deduplicated case-insensitively so repeated messages do not accumulate duplicates. Capped at 20. |
+| **Goal** | The session-level objective: the first user message with ≥15 words. Set once, never overwritten, so the original task statement survives. |
+| **Latest directive (nextStep)** | The most recent user message with ≥10 words. Updated every turn, so the brief always reflects the current working intent alongside the original goal. Shown as a `**Latest directive:**` annotation in the Goal section when it differs from the goal. |
+| **Errors** | Non-empty error text from isError tool_results. Capped at 20. Only non-empty strings are recorded. |
+| **Todos** | The full TodoWrite payload from the most recent call (previous todos are replaced). |
+| **Transcript shapes** | `thinking` blocks (internal model reasoning) are skipped; they do not emit events or inflate turn count. `tool_result` content may be an array of typed blocks (as returned by the Claude API); text is extracted from each block rather than JSON-serialised. Unknown block types are skipped without crashing. Missing fields (no `file_path`, no `command`, empty `result`) are handled gracefully. |
+
+All extracted text is run through `redactSecrets` before storage.
+
 ## Security: redaction guarantees
 
 relay applies secret redaction (`redactSecrets`) to every value before it reaches disk. The following patterns are masked to `[REDACTED]` in `facts.json`, `brief.md`, and any text injected at `SessionStart`:

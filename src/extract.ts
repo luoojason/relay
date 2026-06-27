@@ -7,6 +7,16 @@ const CAP_COMMANDS = 40
 const CAP_ERRORS = 20
 const CAP_CONSTRAINTS = 20
 
+/**
+ * Pattern that matches explicit user constraint / preference keywords.
+ * Covers the standard imperatives (always/never/must/don't/do not/prefer)
+ * plus common alternatives (avoid, ensure, make sure, should not, shall not, require).
+ * The apostrophe character class handles both ASCII (') and the Unicode
+ * right single quotation mark (U+2019) used by smart-quote keyboards.
+ */
+const CONSTRAINT_PATTERN =
+  /\b(always|never|don['’]t|do not|prefer|must|avoid|ensure|make sure|should not|shall not|require)\b/i
+
 function emptyFacts(): Facts {
   return {
     files: [],
@@ -48,18 +58,23 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
         constraints: [...prev.constraints],
         turnCount: prev.turnCount,
         goal: prev.goal,
+        nextStep: prev.nextStep,
       }
     : emptyFacts()
 
   let runningOrder = facts.files.length + facts.changes.length
 
   // Correlate tool_result back to its tool_use by id, so a command's failure
-  // is read from its own result rather than whatever event happens to be next
-  // (parallel tool calls break adjacency).
+  // and error text are read from its own result rather than whatever event
+  // happens to be next (parallel tool calls break adjacency).
   const resultByToolUse = new Map<string, boolean>()
+  const resultTextByToolUse = new Map<string, string>()
   for (const ev of events) {
     if (ev.kind === 'tool_result' && ev.toolUseId) {
       resultByToolUse.set(ev.toolUseId, !!ev.isError)
+      if (ev.isError && ev.result) {
+        resultTextByToolUse.set(ev.toolUseId, ev.result)
+      }
     }
   }
 
@@ -110,7 +125,23 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
         const failed = ev.id && resultByToolUse.has(ev.id)
           ? resultByToolUse.get(ev.id)!
           : !!(next && next.kind === 'tool_result' && next.isError)
-        facts.commands.push({ cmd, kind: classifyCommand(cmd), failed })
+
+        // Capture error output for failed commands so the brief can tell the
+        // next session exactly what went wrong (not just that it failed).
+        let error: string | undefined
+        if (failed) {
+          let rawError = ''
+          if (ev.id && resultTextByToolUse.has(ev.id)) {
+            rawError = resultTextByToolUse.get(ev.id)!
+          } else if (next?.kind === 'tool_result' && next.isError) {
+            rawError = next.result ?? ''
+          }
+          if (rawError) {
+            error = trunc(redactSecrets(rawError), 200)
+          }
+        }
+
+        facts.commands.push({ cmd, kind: classifyCommand(cmd), failed, ...(error !== undefined ? { error } : {}) })
       } else if (tool === 'TodoWrite') {
         const rawTodos = Array.isArray(input['todos']) ? input['todos'] : []
         const todos: Todo[] = rawTodos.map((t: unknown) => {
@@ -124,7 +155,12 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
       }
     } else if (ev.kind === 'tool_result') {
       if (ev.isError) {
-        facts.errors.push(trunc(redactSecrets(ev.result ?? ''), 160))
+        const errText = trunc(redactSecrets(ev.result ?? ''), 160)
+        // Only record non-empty error text; an undefined/empty result field
+        // (e.g. a tool_result block with no content) adds no signal.
+        if (errText) {
+          facts.errors.push(errText)
+        }
       }
     } else if (ev.kind === 'user') {
       const text = ev.text ?? ''
@@ -141,12 +177,25 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
         }
       }
 
-      if (/\b(always|never|don't|do not|prefer|must)\b/i.test(text)) {
-        // Push each matching sentence
+      // Track the most recent substantial user directive (>=10 words).
+      // Unlike goal, nextStep is always updated so the brief reflects the
+      // latest task intent as the session progresses.
+      const allWords = text.trim().split(/\s+/)
+      if (allWords.length >= 10) {
+        facts.nextStep = redactSecrets(text.trim().slice(0, 300))
+      }
+
+      // Extract explicit hard constraints the user stated.
+      // Deduplicates by case-insensitive exact match to avoid accumulating
+      // the same constraint from repeated user messages.
+      if (CONSTRAINT_PATTERN.test(text)) {
         const sentences = text.split(/(?<=[.!?])\s+|(?<=\n)/)
         for (const sentence of sentences) {
-          if (/\b(always|never|don't|do not|prefer|must)\b/i.test(sentence)) {
-            facts.constraints.push(redactSecrets(sentence.trim()))
+          if (CONSTRAINT_PATTERN.test(sentence)) {
+            const clean = redactSecrets(sentence.trim())
+            if (clean && !facts.constraints.some(c => c.toLowerCase() === clean.toLowerCase())) {
+              facts.constraints.push(clean)
+            }
           }
         }
       }

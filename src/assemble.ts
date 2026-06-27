@@ -1,4 +1,4 @@
-import type { Facts } from './types.js'
+import type { Facts, ChangeRecord } from './types.js'
 
 export function estimateTokens(s: string): number {
   return Math.ceil(s.length / 4)
@@ -23,6 +23,28 @@ function buildSection(header: string, body: string): string {
   return `## ${header}\n${body}\n`
 }
 
+/**
+ * Deduplicate changes by file path, keeping only the most recent ChangeRecord
+ * per file while preserving relative order of last occurrences.
+ *
+ * Without this, a file edited 10 times generates 10 identical-file entries in
+ * the brief, crowding out other files. The deduplicated list shows the latest
+ * change to each file — the information most useful in a new session.
+ */
+export function deduplicateChangesByFile(changes: ChangeRecord[]): ChangeRecord[] {
+  // Walk backwards: first encounter of each path from the end is the most recent.
+  const seen = new Set<string>()
+  const result: ChangeRecord[] = []
+  for (let i = changes.length - 1; i >= 0; i--) {
+    const c = changes[i]!
+    if (!seen.has(c.file)) {
+      seen.add(c.file)
+      result.unshift(c)
+    }
+  }
+  return result
+}
+
 export function assembleBrief(
   facts: Facts,
   journal: string,
@@ -35,6 +57,12 @@ export function assembleBrief(
   // or fall back to the first line of lastSummary for backward compat.
   const summaryLines = lastSummary.trim().split('\n').filter(l => l.trim())
   const goalText = facts.goal ?? summaryLines[0] ?? ''
+
+  // nextStep: shown as a "Latest directive" annotation when it differs from the
+  // session goal, so the new session can see both the original objective AND the
+  // most recent task the user has asked for.
+  const nextStepText =
+    facts.nextStep && facts.nextStep !== facts.goal ? facts.nextStep : ''
 
   // Journal lines for Decisions
   const journalLines = journal
@@ -59,8 +87,11 @@ export function assembleBrief(
     ? recentFiles.map(f => `- ${f.path} (${f.ops.join(', ')})`).join('\n')
     : '_none_'
 
-  // Recent changes (most recent only)
-  const recentChanges = facts.changes.slice(-SECTION_CAP_CHANGES)
+  // Recent changes: deduplicated by file (most recent change per file wins) then
+  // capped.  Without dedup a file edited many times dominates the section,
+  // hiding other files from the incoming session.
+  const deduped = deduplicateChangesByFile(facts.changes)
+  const recentChanges = deduped.slice(-SECTION_CAP_CHANGES)
   const changesBody = recentChanges.length
     ? recentChanges.map(c => `- **${c.file}**: \`${c.anchor}\` -> \`${c.change}\``).join('\n')
     : '_none_'
@@ -76,15 +107,32 @@ export function assembleBrief(
   ]
   const gotchasBody = gotchasLines.length ? gotchasLines.join('\n') : '_none_'
 
-  // Commands (most recent only)
+  // Commands (most recent only). Failed commands include their error output so
+  // the next session knows exactly what broke, not just that it failed.
   const recentCommands = facts.commands.slice(-SECTION_CAP_COMMANDS)
   const commandsBody = recentCommands.length
-    ? recentCommands.map(c => `- \`${c.cmd}\` [${c.kind}]${c.failed ? ' FAILED' : ''}`).join('\n')
+    ? recentCommands.map(c => {
+        let line = `- \`${c.cmd}\` [${c.kind}]`
+        if (c.failed) {
+          line += c.error ? ` FAILED: ${c.error}` : ' FAILED'
+        }
+        return line
+      }).join('\n')
     : '_none_'
+
+  // Build Goal body: the session-level objective plus, when present, the most
+  // recent user directive (if it differs from the original goal).
+  const goalBody = goalText
+    ? nextStepText
+      ? `${goalText}\n\n**Latest directive:** ${nextStepText}`
+      : goalText
+    : nextStepText
+      ? nextStepText
+      : '_not yet defined_'
 
   // Sections in order
   const sections: Array<[string, string]> = [
-    ['Goal', goalText || '_not yet defined_'],
+    ['Goal', goalBody],
     ['Current task', currentTaskBody],
     ['Files in play', filesBody],
     ['Recent changes', changesBody],
