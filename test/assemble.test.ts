@@ -147,6 +147,23 @@ describe('assembleBrief', () => {
     expect(brief).toContain('decided to use a FileHandle')
   })
 
+  it('a bloated Decisions block does not starve Gotchas or Commands under tight budget', () => {
+    // Reproduce the starvation bug: Decisions gets many lines, budget is tight,
+    // previously Gotchas and Commands were silently dropped.
+    const facts = emptyFacts()
+    facts.errors.push('TypeScript error: cannot find module "foo"')
+    facts.commands.push({ cmd: 'npm test', kind: 'test', failed: true })
+
+    const bigJournal = Array.from({ length: 30 }, (_, i) => `- decision line ${i + 1}`).join('\n')
+
+    // Budget tight enough that the full journal strains it but Gotchas+Commands must survive.
+    const brief = assembleBrief(facts, bigJournal, '', { tokenBudget: 300 })
+    expect(brief).toContain('## Gotchas')
+    expect(brief).toContain('cannot find module')
+    expect(brief).toContain('## Commands')
+    expect(brief).toContain('npm test')
+  })
+
   it('sections appear in the correct order', () => {
     const brief = assembleBrief(emptyFacts(), '', '')
     const order = ['## Goal', '## Current task', '## Files in play', '## Recent changes', '## Decisions', '## Gotchas', '## Commands']

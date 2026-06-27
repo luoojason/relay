@@ -102,21 +102,16 @@ export function assembleBrief(
   let truncated = false
   for (let i = 0; i < rendered.length; i++) {
     const sec = rendered[i]!
-    if (sec.isProtected) {
-      // Always keep a protected section when it still fits the remaining budget.
-      if (estimateTokens(result + sec.text) <= budget) {
-        result += sec.text
-      } else {
-        truncated = true
-      }
-      continue
-    }
-    // For non-protected sections, reserve room for any protected sections that
-    // come later so the big dumps cannot starve them.
+
+    // Compute reserve for all later protected sections regardless of whether
+    // the current section is itself protected. Without this, a large Decisions
+    // block can consume the entire remaining budget and starve Gotchas/Commands
+    // even though those are also marked protected.
     let reserve = 0
     for (let j = i + 1; j < rendered.length; j++) {
       if (rendered[j]!.isProtected) reserve += rendered[j]!.tokens
     }
+
     if (estimateTokens(result + sec.text) + reserve <= budget) {
       result += sec.text
     } else {
