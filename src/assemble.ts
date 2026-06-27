@@ -68,12 +68,6 @@ export function assembleBrief(
   const decisionsFromSummary = summaryLines.slice(1).join('\n')
   const decisionsBody = [journalLines, decisionsFromSummary].filter(Boolean).join('\n') || '_none_'
 
-  // Next steps: remaining todos as action items
-  const nextStepsBody = facts.todos
-    .filter(t => t.status !== 'done' && t.status !== 'completed')
-    .map(t => `- ${t.content}`)
-    .join('\n') || '_none_'
-
   // Gotchas: errors + user constraints
   const gotchasLines = [
     ...facts.errors.map(e => `- ${e}`),
@@ -94,7 +88,6 @@ export function assembleBrief(
     ['Files in play', filesBody],
     ['Recent changes', changesBody],
     ['Decisions', decisionsBody],
-    ['Next steps', nextStepsBody],
     ['Gotchas', gotchasBody],
     ['Commands', commandsBody],
   ]

@@ -24,14 +24,13 @@ describe('estimateTokens', () => {
 })
 
 describe('assembleBrief', () => {
-  it('contains all 8 section headers', () => {
+  it('contains all 7 section headers', () => {
     const brief = assembleBrief(emptyFacts(), '', '')
     expect(brief).toMatch(/## Goal/m)
     expect(brief).toMatch(/## Current task/m)
     expect(brief).toMatch(/## Files in play/m)
     expect(brief).toMatch(/## Recent changes/m)
     expect(brief).toMatch(/## Decisions/m)
-    expect(brief).toMatch(/## Next steps/m)
     expect(brief).toMatch(/## Gotchas/m)
     expect(brief).toMatch(/## Commands/m)
   })
@@ -127,7 +126,7 @@ describe('assembleBrief', () => {
 
   it('sections appear in the correct order', () => {
     const brief = assembleBrief(emptyFacts(), '', '')
-    const order = ['## Goal', '## Current task', '## Files in play', '## Recent changes', '## Decisions', '## Next steps', '## Gotchas', '## Commands']
+    const order = ['## Goal', '## Current task', '## Files in play', '## Recent changes', '## Decisions', '## Gotchas', '## Commands']
     let prevIdx = -1
     for (const header of order) {
       const idx = brief.indexOf(header)

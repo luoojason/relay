@@ -134,7 +134,7 @@ export function extractFacts(events: TranscriptEvent[], prev?: Facts): Facts {
         const sentences = text.split(/(?<=[.!?])\s+|(?<=\n)/)
         for (const sentence of sentences) {
           if (/\b(always|never|don't|do not|prefer|must)\b/i.test(sentence)) {
-            facts.constraints.push(sentence.trim())
+            facts.constraints.push(redactSecrets(sentence.trim()))
           }
         }
       }

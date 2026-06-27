@@ -24,19 +24,29 @@ async function getBenchCwd(): Promise<string> {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
+const CLAUDE_TIMEOUT_MS = 60_000
+
 function claudeOnce(prompt: string, cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn('claude', ['-p', prompt], { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error('claude timed out after ' + CLAUDE_TIMEOUT_MS + 'ms'))
+    }, CLAUDE_TIMEOUT_MS)
     child.stdout.on('data', (d) => {
       out += d
     })
     child.stderr.on('data', (d) => {
       err += d
     })
-    child.on('error', reject)
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      reject(e)
+    })
     child.on('close', (code) => {
+      clearTimeout(timer)
       const transient = /API Error|FailedToOpenSocket|Unable to connect|rate.?limit|overloaded/i
       if (code === 0 && !transient.test(out)) resolve(out.trim())
       else reject(new Error('claude exit ' + code + ': ' + (out + err).slice(0, 160)))
@@ -121,13 +131,36 @@ export function isDryRun(
   return argv.includes('--dry-run') || env['RELAY_BENCH_DRY_RUN'] === '1'
 }
 
+function isBenchTask(obj: unknown): obj is BenchTask {
+  if (typeof obj !== 'object' || obj === null) return false
+  const o = obj as Record<string, unknown>
+  return (
+    typeof o['id'] === 'string' &&
+    typeof o['setupTranscript'] === 'string' &&
+    typeof o['continuationPrompt'] === 'string' &&
+    typeof o['successCheck'] === 'object' && o['successCheck'] !== null &&
+    Array.isArray(o['probes'])
+  )
+}
+
 async function loadTasks(tasksDir: string): Promise<BenchTask[]> {
   const entries = await readdir(tasksDir)
   const jsonFiles = entries.filter((f) => f.endsWith('.json')).sort()
   const tasks: BenchTask[] = []
   for (const file of jsonFiles) {
     const raw = await readFile(join(tasksDir, file), 'utf8')
-    tasks.push(JSON.parse(raw) as BenchTask)
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      console.warn('bench/run: skipping non-JSON file: ' + file)
+      continue
+    }
+    if (!isBenchTask(parsed)) {
+      console.warn('bench/run: skipping invalid task shape in: ' + file)
+      continue
+    }
+    tasks.push(parsed)
   }
   return tasks
 }
