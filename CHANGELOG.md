@@ -4,6 +4,51 @@ All notable changes to relay are documented here.
 
 ## [Unreleased] — relay/dig branch (continued)
 
+### Fixed — bench harness validity + robustness (4 bugs)
+
+- **FAIRNESS — bench/arms.ts: relay arm now derives journal from transcript**
+  The relay arm was constructed with `journal=''` and `lastSummary=''`, leaving the
+  `## Decisions` section permanently blank. In production, `hooks.ts` calls
+  `assembleBrief(facts, journal, lastSummary)` where `journal` comes from
+  `.relay/journal.md` (written by the model during the session). The benchmark now
+  replicates this: `buildArmContext('relay', ...)` calls `model(JOURNAL_PROMPT + transcript)`
+  to derive decisions from the transcript the same way a live session would populate the
+  journal, then passes that to `assembleBrief`. The new exported `JOURNAL_PROMPT` constant
+  lets tests match on the exact prefix. Tests: relay arm calls model for journal, journal
+  content appears in Decisions, empty journal still works, discriminating fact survives.
+
+- **ROBUSTNESS — bench/run.ts: transient detection moved off stdout content**
+  The previous `close` handler rejected with retry if `stdout` contained
+  `API Error`, `rate limit`, etc. — even for code-0 responses where the model was
+  legitimately discussing error-handling code. The fix: `code === 0` always resolves;
+  only non-zero exit codes reject and trigger retries. Stdout content is never consulted.
+  Tests: exit-0 response containing "rate limit" resolves in one spawn call; exit-1
+  retries exactly 5 times and returns ''.
+
+- **ROBUSTNESS — bench/run.ts: large prompts now passed via stdin**
+  The ceiling arm renders the full raw transcript into the prompt, which can exceed
+  macOS `ARG_MAX` (~1 MB) when passed as `-p <prompt>`. The spawn now uses
+  `['-p', '-']` (stdin indicator) with `stdio: ['pipe', 'pipe', 'pipe']`; the prompt is
+  written to `child.stdin` and the stream is closed. No prompt text ever appears in argv.
+  Tests: argv does not contain the prompt; a 1 MB prompt is captured from stdin; the
+  exact prompt string arrives via stdin writes.
+
+- **CORRECTNESS — bench/run.ts: semaphore state is now per-makeClaudeModel instance**
+  `active` (number) and `waiters` (array) were module-level, shared across all
+  `runBench` calls in a process. A second call could see leftover semaphore state from
+  the first, causing cross-blocking or incorrect accounting. All concurrency state is
+  now enclosed inside `makeClaudeModel()`, which is called fresh per `runBench` non-dry
+  run. The `sleepFn` and `timeoutMs` parameters are also injectable for tests.
+  Tests: model A occupying its only slot does not block an independent model B;
+  two sequential and two concurrent `runBench` dry-run calls all complete correctly.
+
+### Tests
+
+| Suite | Before | After |
+|---|---|---|
+| bench-bugs.test.ts | 0 | 13 |
+| **Total** | **210** | **223** |
+
 ### Added
 
 - **`relay show` / `relay doctor` CLI subcommand** — offline inspector of the current `.relay/` state. Reads `facts.json`, `journal.md`, and `brief.md` and prints a structured summary: goal, files touched with op/change counts, journal entries, constraints, recent errors, recent commands, and brief size (chars/tokens). Supports `--format text|json` and an optional positional path argument (defaults to cwd). Returns a clear no-state message on missing `.relay/` and exits 0. Reuses all existing extract/assemble/state/journal readers with no duplication. Wired into `cli.ts` via the existing dispatch pattern; `relay doctor` is an alias. 27 new tests cover text format, JSON format, empty-dir handling, field correctness, and dispatch integration.
