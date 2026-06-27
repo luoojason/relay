@@ -68,6 +68,28 @@ npm run bench
 
 This is a gated job that spends money. The fidelity improvement relay provides depends on your session content, model, and context length -- you must measure it on your own setup. Do not rely on any number stated elsewhere.
 
+## Security: redaction guarantees
+
+relay applies secret redaction (`redactSecrets`) to every value before it reaches disk. The following patterns are masked to `[REDACTED]` in `facts.json`, `brief.md`, and any text injected at `SessionStart`:
+
+| Category | Patterns detected |
+|---|---|
+| Anthropic / OpenAI | `sk-ant-*`, `sk-[A-Za-z0-9_-]{16,}` |
+| Stripe | `sk_live_*`, `sk_test_*`, `pk_live_*`, `pk_test_*` (24+ char suffix) |
+| AWS | `AKIA[0-9A-Z]{12,}` access key IDs |
+| GitHub | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` tokens; `github_pat_` fine-grained PATs |
+| Slack | `xoxb-`, `xoxp-`, `xoxa-`, `xoxs-` tokens |
+| Google | `AIza[35 chars]` API keys |
+| JWTs | `eyJ<header>.<payload>.<signature>` (three base64url segments) |
+| PEM private keys | `-----BEGIN * PRIVATE KEY-----` blocks (body redacted, markers preserved) |
+| Connection strings | `scheme://user:PASSWORD@host` — password masked, host preserved; handles passwords containing `@` |
+| Name=value assignments | Variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `API_KEY`, `ACCESS_KEY`, or `PRIVATE_KEY`; captures quoted values and multi-word unquoted values to end of line |
+| Bearer tokens | `Authorization: Bearer <token>` |
+
+**Journal redaction.** The journal (`.relay/journal.md`) is written by the model and cannot be sanitised at write time. relay applies `redactSecrets` to the raw journal text on every read before assembling `brief.md`, so credentials accidentally recorded in the journal do not propagate to the injected brief.
+
+**Limitations.** Redaction is regex-based; custom secret formats or highly obfuscated values may not be caught. Add `.relay/` to `.gitignore` so the directory is never committed. Do not store canonical secrets in the transcript or journal.
+
 ## Limitations
 
 - Static facts (files, changes, commands, constraints) are always current because relay reads the transcript deterministically. The synthesized "why" in Decisions depends on what you have written in `.relay/journal.md` and on what the compaction summary captures.
