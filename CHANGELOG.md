@@ -2,7 +2,32 @@
 
 All notable changes to relay are documented here.
 
-## [Unreleased] — relay/dig branch
+## [Unreleased] — relay/dig branch (continued)
+
+### Added
+
+- **`relay show` / `relay doctor` CLI subcommand** — offline inspector of the current `.relay/` state. Reads `facts.json`, `journal.md`, and `brief.md` and prints a structured summary: goal, files touched with op/change counts, journal entries, constraints, recent errors, recent commands, and brief size (chars/tokens). Supports `--format text|json` and an optional positional path argument (defaults to cwd). Returns a clear no-state message on missing `.relay/` and exits 0. Reuses all existing extract/assemble/state/journal readers with no duplication. Wired into `cli.ts` via the existing dispatch pattern; `relay doctor` is an alias. 27 new tests cover text format, JSON format, empty-dir handling, field correctness, and dispatch integration.
+
+### Fixed
+
+- **journal.ts: TOCTOU race (data-loss bug) fixed with atomic appends** — `appendJournal` previously used a read-modify-write: it read the whole journal, checked the last line, then overwrote the file. Two concurrent hook processes (Stop firing while PreCompact is mid-write, or two rapid Stop events) would both read the same state and the second write would silently overwrite the first, dropping an entry. Fixed by replacing `writeText(journal, existing + line)` with `appendFile(journal, line, 'utf8')`, which uses `O_APPEND` and is atomic at the OS level. Consecutive-line dedup is preserved as a best-effort read before the append; the vanishingly rare race where two identical concurrent entries both pass the dedup check is far less harmful than losing a distinct entry. One new regression test (`concurrent appends do not lose entries`) confirms all three concurrent entries survive.
+
+### Removed
+
+- **`Facts.branch` and `Facts.cwd` dead fields** — these optional fields were declared in `types.ts` and forwarded through `extractFacts` but were never populated from real values (no git-branch detection, no cwd injection) and were never consumed by `assembleBrief`. Removed from the type and from the prev-facts copy in `extractFacts` to prevent future confusion.
+
+### Cleanup
+
+- **ESM `require('fs')` calls removed from `test/transcript.test.ts`** — lines that used `require('fs') as typeof import('fs')` to get `readFileSync` and `statSync` are now a top-level `import { readFileSync, statSync } from 'node:fs'`, consistent with the rest of the test suite and the project's `"type": "module"` setting.
+- **`dist/` added to `.gitignore`, `dist/cli.js` untracked** — the compiled artifact was committed and kept showing dirty after every build. Added `dist/` to `.gitignore` and ran `git rm --cached dist/cli.js` to stop tracking it without deleting the file. Source files in `src/` are unaffected.
+
+### Tests
+
+| Suite | Before | After |
+|---|---|---|
+| show.test.ts | 0 | 27 |
+| journal.test.ts | 6 | 7 |
+| **Total** | **182** | **210** |
 
 ### Security
 

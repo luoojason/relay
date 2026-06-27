@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseEvents, readNewEvents } from '../src/transcript.js'
@@ -96,7 +97,6 @@ describe('parseEvents', () => {
   })
 
   it('parses fixture file and finds Edit and Bash tool_use events', () => {
-    const { readFileSync } = require('fs') as typeof import('fs')
     const text = readFileSync(FIXTURE, 'utf8')
     const events = parseEvents(text)
     const editEvent = events.find(e => e.kind === 'tool_use' && e.tool === 'Edit')
@@ -128,7 +128,6 @@ describe('readNewEvents', () => {
   it('reads all events from offset 0', async () => {
     const { events, newOffset } = await readNewEvents(filePath, 0)
     expect(events.length).toBeGreaterThan(0)
-    const { statSync } = require('fs') as typeof import('fs')
     const size = statSync(filePath).size
     expect(newOffset).toBe(size)
   })

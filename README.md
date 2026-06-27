@@ -8,6 +8,36 @@ relay keeps it smart.
 
 relay re-injects a high-fidelity handoff brief on `/clear`, `/compact`, and session resume. Facts are kept verbatim -- file paths, exact before/after changes, command output, errors, and your stated constraints. Only the "why" (rationale, architecture decisions) is synthesized from your journal. Built-in `/compact` loses quality because it prose-summarizes facts; relay does not.
 
+## Inspect state offline: `relay show` / `relay doctor`
+
+The `relay show` (aliased as `relay doctor`) subcommand lets you inspect what relay has captured without starting a live Claude Code session.
+
+```
+# Text summary (default)
+node dist/cli.js show
+
+# JSON output
+node dist/cli.js show --format json
+
+# Inspect a different project directory
+node dist/cli.js show /path/to/project
+node dist/cli.js show /path/to/project --format json
+```
+
+The output includes:
+
+| Field | Description |
+|---|---|
+| Goal | The session goal extracted from the first substantial user message |
+| Files touched | All files relay tracked, with op counts (Read/Edit/Write) and change counts |
+| Journal | All entries written to `.relay/journal.md` |
+| Constraints | User-stated constraints relay captured (always/never/must/prefer) |
+| Recent errors | Last 5 tool errors from the transcript |
+| Recent commands | Last 8 bash commands with their kind and failure status |
+| Brief size | Char count and estimated token count of the assembled brief |
+
+If `.relay/` does not exist yet, `relay show` prints a clear message and exits 0 — it never errors on a fresh project.
+
 ## How it works
 
 relay installs four standard Claude Code hooks:
