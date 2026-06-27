@@ -3,6 +3,7 @@ import { readNewEvents } from './transcript.js'
 import { extractFacts } from './extract.js'
 import { readJournal } from './journal.js'
 import { assembleBrief } from './assemble.js'
+import { redactSecrets } from './redact.js'
 import type { RelayState, Facts, TranscriptEvent } from './types.js'
 
 export interface HookInput {
@@ -56,8 +57,10 @@ export async function refresh(input: HookInput): Promise<void> {
   const facts = extractFacts(newEvents, priorFacts)
   await writeJson(paths.facts, facts)
 
-  // Read journal
-  const journal = await readJournal(cwd)
+  // Read journal and redact secrets before they reach brief.md on disk.
+  // The journal is written directly by the model so we cannot guarantee it
+  // was sanitised at write time; redact on every read path.
+  const journal = redactSecrets(await readJournal(cwd))
 
   // Assemble and persist brief
   const brief = assembleBrief(facts, journal, state.lastSummary)

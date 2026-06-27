@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { runStop, runSessionStart, runPreCompact, STANDING_INSTRUCTION } from '../src/hooks.js'
 import { dispatch } from '../src/cli.js'
-import { readJson } from '../src/state.js'
+import { readJson, readText } from '../src/state.js'
 import type { Facts } from '../src/types.js'
 
 const fixtureAbs = fileURLToPath(new URL('./fixtures/session.jsonl', import.meta.url))
@@ -151,6 +151,83 @@ describe('runPreCompact', () => {
     await runPreCompact({ cwd: tmp, transcript_path: fixtureAbs })
     const factsPath = join(tmp, '.relay', 'facts.json')
     expect(existsSync(factsPath)).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Redaction side-effect tests — secrets must not reach disk artifacts
+// ---------------------------------------------------------------------------
+
+describe('redaction — secrets never reach facts.json or brief.md', () => {
+  it('a secret in a transcript Edit event is redacted before facts.json is written', async () => {
+    // Build a minimal transcript with an Edit whose new_string contains a secret.
+    const secretKey = 'sk-ant-api03-TestKeyThatShouldNeverHitDisk0000'
+    const transcriptLine = JSON.stringify({
+      type: 'assistant',
+      message: {
+        content: [{
+          type: 'tool_use',
+          name: 'Edit',
+          input: {
+            file_path: 'src/config.ts',
+            old_string: 'const KEY = ""',
+            new_string: `const KEY = "${secretKey}"`,
+          },
+        }],
+      },
+    })
+    const transcriptPath = join(tmp, 'secret.jsonl')
+    await writeFile(transcriptPath, transcriptLine + '\n', 'utf8')
+
+    await runStop({ cwd: tmp, transcript_path: transcriptPath })
+
+    const factsRaw = await readText(join(tmp, '.relay', 'facts.json'))
+    const briefRaw = await readText(join(tmp, '.relay', 'brief.md'))
+
+    expect(factsRaw).not.toContain(secretKey)
+    expect(briefRaw).not.toContain(secretKey)
+  })
+
+  it('a secret written to the journal is redacted before brief.md is written', async () => {
+    // Pre-create a .relay dir with a journal that contains a leaked secret.
+    const relayDir = join(tmp2, '.relay')
+    await mkdir(relayDir, { recursive: true })
+    const leakedToken = 'ghp_' + 'L'.repeat(36)
+    await writeFile(join(relayDir, 'journal.md'), `- decided to use token ${leakedToken}\n`, 'utf8')
+
+    await runStop({ cwd: tmp2, transcript_path: fixtureAbs })
+
+    const briefRaw = await readText(join(tmp2, '.relay', 'brief.md'))
+    expect(briefRaw).not.toContain(leakedToken)
+    expect(briefRaw).toContain('[REDACTED]')
+  })
+
+  it('dispatch handoff side-effects: facts.json and brief.md are written and clean', async () => {
+    const transcriptLine = JSON.stringify({
+      type: 'assistant',
+      message: {
+        content: [{
+          type: 'tool_use',
+          name: 'Bash',
+          input: { command: 'export STRIPE_SECRET=sk_live_TestShouldBeRedacted12345678' },
+        }],
+      },
+    })
+    const transcriptPath = join(tmp, 'handoff.jsonl')
+    await writeFile(transcriptPath, transcriptLine + '\n', 'utf8')
+
+    const result = await dispatch('handoff', { cwd: tmp, transcript_path: transcriptPath })
+    expect(result).toBe('')  // dispatch handoff returns empty string
+
+    const factsPath = join(tmp, '.relay', 'facts.json')
+    const briefPath = join(tmp, '.relay', 'brief.md')
+    expect(existsSync(factsPath)).toBe(true)
+    expect(existsSync(briefPath)).toBe(true)
+
+    const factsRaw = await readText(factsPath)
+    const briefRaw = await readText(briefPath)
+    expect(factsRaw).not.toContain('sk_live_TestShouldBeRedacted12345678')
+    expect(briefRaw).not.toContain('sk_live_TestShouldBeRedacted12345678')
   })
 })
 
